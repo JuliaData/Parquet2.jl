@@ -1,5 +1,20 @@
 module Parquet2
 
-# Write your package code here.
+using Thrift, Tables, ShowCases
+using Mmap
+
+# TODO: remove!
+using Debugger, Infiltrator
+
+
+const MAGIC = b"PAR1"
+const FOOTER_LENGTH = 4
+
+
+include("Metadata/Metadata.jl")
+import .Metadata; const Meta = Metadata
+include("meta.jl")
+include("File.jl")
+include("utils.jl")
 
 end
