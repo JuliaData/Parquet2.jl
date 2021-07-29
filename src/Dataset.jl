@@ -1,16 +1,22 @@
 
-struct File
+struct Dataset
     data::Vector{UInt8}  #!TEMP: this is a paceholder until we figure out what it needs to look like
-    meta::Meta.FileMetaData
+    version::Int
+    schema::SchemaNode
+    nrows::Int
+    row_groups::Vector{RowGroup}
+    metadata::Dict{String,String}
 end
 
 #TODO: this is of course very temporary
-function File(fname::AbstractString)
+function Dataset(fname::AbstractString)
     v = Mmap.mmap(fname)
     if !isparquet(v)
         error("invalid parquet file $fname")
     end
-    File(v, readmeta(v))
+    m = readmeta(v)
+    sch = SchemaElement.(m.schema)
+    File(v, readmeta(v), sch)
 end
 
 # TODO: this is temporary but the default was pissing me off

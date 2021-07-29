@@ -1,6 +1,6 @@
 using Parquet2
 
-using Parquet2: File
+using Parquet2: File, SchemaElement
 
 includet("generate.jl")
 
