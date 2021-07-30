@@ -68,7 +68,9 @@ end
 
 function parqbasetype(s::Meta.SchemaElement)
     hasproperty(s, :_type) || return ParqNoType()
-    t = s._type
+    parqbasetype(s._type)
+end
+function parqbasetype(t::Integer)
     if t == 0
         ParqBool()
     elseif t == 1
@@ -122,15 +124,119 @@ function parqtype(s::Meta.SchemaElement)
     end
 end
 
-struct SchemaElement{𝒯}
+struct SchemaNode{𝒯<:ParquetType}
     name::String
     type::𝒯
+    children::Vector{SchemaNode}
     field_id::Union{Nothing,Int}
 end
 
-function SchemaElement(s::Meta.SchemaElement)
-    fid = hasproperty(s, :field_id) ? getproperty(s, :field_id) : nothing
+AbstractTrees.children(s::SchemaNode) = s.children
+
+function SchemaNode(s::Meta.SchemaElement, children::AbstractVector=SchemaNode[])
+    fid = thriftget(s, :field_id, nothing)
     t = parqtype(s)
-    #NOTE: children will be part of the inferred type, might need additional fields
-    SchemaElement{typeof(t)}(s.name, t, fid)
+    SchemaNode{typeof(t)}(s.name, t, children, fid)
+end
+
+function SchemaNode(ss::AbstractVector{<:Meta.SchemaElement}, i::Integer=1)
+    s = ss[i]
+    cidx = hasproperty(s, :num_children) ? [i+j for j ∈ 1:s.num_children] : []
+    SchemaNode(s, [SchemaNode(ss, j) for j ∈ cidx])
+end
+
+abstract type PageHeader end
+
+struct DataPageHeader <: PageHeader
+    n::Int
+    nmissing::Union{Nothing,Int}
+    nrows::Int
+    encoding::Symbol
+    iscompressed::Bool
+end
+
+function DataPageHeader(h::Meta.DataPageHeader)
+    DataPageHeader(h.num_values, nothing, h.num_values, Symbol(lowercase(enumstr(Meta.Encoding, h.encoding))), false)
+end
+
+function DataPageHeader(h::Meta.DataPageHeaderV2)
+    DataPageHeader(h.num_values, h.num_nulls, h.num_rows, Symbol(lowercase(enumstr(Meta.Encoding, h.encoding))), 
+                   thriftget(h, :is_compressed, true))
+end
+
+struct DictionaryPageHeader <: PageHeader
+    n::Int
+    encoding::Symbol
+    issorted::Bool
+end
+
+function DictionaryPageHeader(h::Meta.DictionaryPageHeader)
+    DictionaryPageHeader(h.num_values, Symbol(lowercase(enumstr(Meta.Encoding, h.encoding))),
+                         thriftget(h, :is_sorted, false))
+end
+
+function pageheader(h::Meta.PageHeader)
+    t = h._type
+    if t == 0
+        DataPageHeader(h.data_page_header)
+    elseif t == 1
+        DictionaryPageHeader(h.dictionary_page_header)
+    elseif t == 2
+        DataPageHeader(h.data_page_header_v2)
+    else
+        error("some dumbass didn't finish implementing the page headers")
+    end
+end
+
+struct Page{ℋ<:PageHeader}
+    header::ℋ
+    size::Int
+    compressed_size::Int
+    crc::Union{Nothing,Int}
+end
+
+function Page(h::Meta.PageHeader)
+    η = pageheader(h)
+    Page{typeof(η)}(η, h.uncompressed_page_size, h.compressed_page_size, thriftget(h, :crc, nothing))
+end
+
+
+#NOTE: these can contain arbitrarily many pages but only point us directly to the first
+struct ColumnChunk{𝒯<:ParquetBitsType}
+    type::𝒯
+    file_path::String
+    offset::Int
+    schema_path::Vector{String}
+    n::Int  # number of values
+    size::Int
+    compressed_size::Int
+    metadata::Dict{String,String}
+    page_offset::Int
+end
+
+Base.Pair(kv::Meta.KeyValue) = kv.key=>thriftget(kv, :value, "")
+Base.Dict(kv::AbstractVector{<:Meta.KeyValue}) = Dict{String,String}(Pair.(kv))
+
+function ColumnChunk(c::Meta.ColumnChunk)
+    m = c.meta_data
+    t = parqbasetype(m._type)
+    meta = hasproperty(m, :key_value_metadata) ? Dict(m.key_value_metadata) : Dict{String,String}()
+    ColumnChunk{typeof(t)}(t, thriftget(c, :file_path, ""), c.file_offset, m.path_in_schema,
+                           m.num_values, m.total_uncompressed_size, m.total_compressed_size,
+                           meta, m.data_page_offset)
+end
+
+
+struct RowGroup
+    columns::Vector{ColumnChunk}
+    size::Int  # in bytes
+    nrows::Int
+    offset::Union{Nothing,Int}
+    compressed_size::Union{Nothing,Int}
+    ordinal::Union{Nothing,Int}
+end
+
+function RowGroup(rg::Meta.RowGroup)
+    RowGroup(ColumnChunk.(rg.columns), rg.total_byte_size, rg.num_rows, thriftget(rg, :file_offset, nothing),
+             thriftget(rg, :total_compressed_size, nothing), thriftget(rg, :ordinal, nothing))
 end

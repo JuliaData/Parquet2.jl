@@ -1,6 +1,6 @@
 module Parquet2
 
-using Thrift, Tables, ShowCases, Dates, UUIDs, StaticArrays
+using Thrift, Tables, ShowCases, Dates, UUIDs, StaticArrays, AbstractTrees
 using Mmap
 
 # TODO: remove!
@@ -13,8 +13,8 @@ const FOOTER_LENGTH = 4
 
 include("Metadata/Metadata.jl")
 import .Metadata; const Meta = Metadata
-include("meta.jl")
-include("Dataset.jl")
+include("schema.jl")
+include("dataset.jl")
 include("utils.jl")
 
 end

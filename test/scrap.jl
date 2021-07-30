@@ -1,9 +1,9 @@
 using Parquet2
 
-using Parquet2: File, SchemaElement
+using Parquet2: Dataset, SchemaNode
 
 includet("generate.jl")
 
 savetest()
 
-f = File("test1.parq")
+ds = Dataset("test1.parq")
