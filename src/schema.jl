@@ -188,85 +188,112 @@ function pageheader(h::Meta.PageHeader)
     end
 end
 
-struct Page{ℋ<:PageHeader}
+struct Page{ℰ,ℋ<:PageHeader,ℬ<:AbstractVector{UInt8}}
     header::ℋ
-    offset::Int  # location of data start, need ColumnChunk to infer
+    startindex::Int
     ℓ::Int
     compressed_ℓ::Int
     crc::Union{Nothing,Int}
+    buffer::ℬ
 end
 
 iscompressed(p::Page) = p.ℓ ≠ p.compressed_ℓ
 
 datalength(p::Page) = p.compressed_ℓ
 
-function Page(h::Meta.PageHeader, offset::Integer)
+startindex(p::Page) = p.startindex
+endindex(p::Page) = startindex(p) + datalength(p) - 1
+
+function Page(h::Meta.PageHeader, idx::Integer, buf::AbstractVector{UInt8})
     η = pageheader(h)
-    Page{typeof(η)}(η, offset, h.uncompressed_page_size, h.compressed_page_size, thriftget(h, :crc, nothing))
+    Page{η.encoding,typeof(η),typeof(buf)}(η, idx, h.uncompressed_page_size, h.compressed_page_size,
+                                           thriftget(h, :crc, nothing), buf)
 end
+
+bufferview(p::Page) = view(p.buffer, startindex(p):endindex(p))
+
+datapointer(p::Page) = pointer(p.buffer, p.offset)
 
 
 #NOTE: these can contain arbitrarily many pages but only point us directly to the first
-struct ColumnChunk{𝒯<:ParquetBitsType}
+struct ColumnChunk{𝒯<:ParquetBitsType,ℬ<:AbstractVector{UInt8}}
     type::𝒯
-    file_path::String
-    offset::Int
+    file_path::String  # if empty, belongs to the main file
+    startindex::Int
     schema_path::Vector{String}
     n::Int  # number of values
     ℓ::Int  # size in bytes
     compressed_ℓ::Int
     metadata::Dict{String,String}
     page_offset::Int
+    pages::Vector{Page}
+    buffer::ℬ
 end
 
 Base.Pair(kv::Meta.KeyValue) = kv.key=>thriftget(kv, :value, "")
 Base.Dict(kv::AbstractVector{<:Meta.KeyValue}) = Dict{String,String}(Pair.(kv))
 
 filepath(col::ColumnChunk) = col.file_path
-firstpageoffset(col::ColumnChunk) = col.page_offset
-
-iscompressed(col::ColumnChunk) = col.ℓ ≠ col.compressed_ℓ
 
 # pretty sure this is always true, but it makes me a bit nervous
 datalength(col::ColumnChunk) = col.compressed_ℓ
 
-function ColumnChunk(c::Meta.ColumnChunk)
+startindex(col::ColumnChunk) = col.startindex
+endindex(col::ColumnChunk) = startindex(col) + datalength(col) - 1
+
+bufferview(col::ColumnChunk) = view(col.buffer, startindex(col):endindex(col))
+
+iscompressed(col::ColumnChunk) = col.ℓ ≠ col.compressed_ℓ
+
+function ColumnChunk(c::Meta.ColumnChunk, buf::AbstractVector{UInt8})
     m = c.meta_data
     t = parqbasetype(m._type)
     meta = hasproperty(m, :key_value_metadata) ? Dict(m.key_value_metadata) : Dict{String,String}()
-    ColumnChunk{typeof(t)}(t, thriftget(c, :file_path, ""), c.file_offset, m.path_in_schema,
-                           m.num_values, m.total_uncompressed_size, m.total_compressed_size,
-                           meta, m.data_page_offset)
+    ColumnChunk{typeof(t),typeof(buf)}(t, thriftget(c, :file_path, ""), c.file_offset+1, m.path_in_schema,
+                                       m.num_values, m.total_uncompressed_size, m.total_compressed_size,
+                                       meta, m.data_page_offset, Page[], buf)
 end
 
-struct PageIterator{𝒱<:AbstractVector{UInt8},𝒯<:ParquetBitsType}
-    data::𝒱
-    col::ColumnChunk{𝒯}
+struct PageIterator{𝒯<:ParquetBitsType,ℬ<:AbstractVector{UInt8}}
+    col::ColumnChunk{𝒯,ℬ}
 end
 
 filepath(piter::PageIterator) = filepath(piter.col)
-firstpageoffset(piter::PageIterator) = firstpageoffset(piter.col)
 
-# TODO: how the fuck do we get the page metadata size?  thrift is making this a huge pain in the ass
+startindex(piter::PageIterator) = startindex(piter.col)
+endindex(piter::PageIterator) = endindex(piter.col)
 
-function Base.iterate(piter::PageIterator, n::Integer=firstpageoffset(piter))
-    n - firstpageoffset(piter) ≥ datalength(piter.col) && return nothing
-    ph = readthrift(piter.data, Meta.PageHeader, n)
-    p = Page(ph, n + δ)
-    p, n + δ + datalength(p)
+Base.IteratorSize(::PageIterator) = Base.SizeUnknown()
+
+function Base.iterate(piter::PageIterator, idx::Integer=startindex(piter))
+    idx > endindex(piter) && return nothing
+    ph, δ = readthriftδ(piter.col.buffer, Meta.PageHeader, idx)
+    p = Page(ph, idx + δ, piter.col.buffer)
+    p, idx + δ + datalength(p)
 end
 
+function pages!(col::ColumnChunk)
+    empty!(col.pages)
+    for p ∈ PageIterator(col)
+        push!(col.pages, p)
+    end
+    col.pages
+end
+pages(col::ColumnChunk) = isempty(col.pages) ? pages!(col) : col.pages
 
-struct RowGroup
+struct RowGroup{ℬ<:AbstractVector{UInt8}}
     columns::Vector{ColumnChunk}
     ℓ::Int  # size in bytes
     nrows::Int
-    offset::Union{Nothing,Int}
+    startindex::Union{Nothing,Int}
     compressed_ℓ::Union{Nothing,Int}
     ordinal::Union{Nothing,Int}
+    buffer::ℬ  # underlying data to read from
 end
 
-function RowGroup(rg::Meta.RowGroup)
-    RowGroup(ColumnChunk.(rg.columns), rg.total_byte_size, rg.num_rows, thriftget(rg, :file_offset, nothing),
-             thriftget(rg, :total_compressed_size, nothing), thriftget(rg, :ordinal, nothing))
+function RowGroup(rg::Meta.RowGroup, buf::AbstractVector{UInt8})
+    idx = hasproperty(rg, :file_offset) ? rg.file_offset+1 : nothing
+    RowGroup{typeof(buf)}(ColumnChunk.(rg.columns, (buf,)), rg.total_byte_size, rg.num_rows,
+                          idx, thriftget(rg, :total_compressed_size, nothing),
+                          thriftget(rg, :ordinal, nothing), buf)
 end

@@ -18,8 +18,8 @@ function Dataset(fname::AbstractString)
     end
     m = readmeta(v)
     sch = SchemaNode(m.schema)
-    rgs = RowGroup.(m.row_groups)
-    Dataset(fname, v, Dict{String,Vector{UInt8}}(), readmeta(v), sch, 0, rgs, Dict{String,String}())
+    rgs = RowGroup.(m.row_groups, (v,))
+    Dataset{typeof(v)}(fname, v, Dict{String,Vector{UInt8}}(), readmeta(v), sch, 0, rgs, Dict{String,String}())
 end
 
 # TODO: this is temporary but the default was pissing me off
@@ -46,11 +46,20 @@ readthrift(io::IO, ::Type{𝒯}) where {𝒯} = read(TCompactProtocol(TFileTrans
 
 function readthrift(io::IO, ::Type{𝒯}, i::Integer) where {𝒯}
     fixedpos(io) do o
-        seek(o, i)
+        seek(o, i-1)
         readthrift(o, 𝒯)
     end
 end
-readthrift(v::AbstractVector{UInt8}, ::Type{𝒯}, i::Integer) where {𝒯} = readthrift(IOBuffer(v), 𝒯, i)
+readthrift(v::AbstractVector{UInt8}, ::Type{𝒯}, i::Integer) where {𝒯} = readthrift(IOBuffer(v), 𝒯, i-1)
+
+function readthriftδ(io::IO, ::Type{𝒯}, i::Integer=1) where {𝒯}
+    seek(io, i-1)
+    n = position(io)
+    o = read(TCompactProtocol(TFileTransport(io)), 𝒯)
+    δ = position(io) - n
+    o, δ
+end
+readthriftδ(v::AbstractVector{UInt8}, ::Type{𝒯}, i::Integer=1) where {𝒯} = readthriftδ(IOBuffer(v), 𝒯, i)
 
 function readmeta(io::IO, n::Integer)
     ℓ = readmetalength(io, n)
