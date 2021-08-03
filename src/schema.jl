@@ -245,6 +245,9 @@ bufferview(col::ColumnChunk) = view(col.buffer, startindex(col):endindex(col))
 
 iscompressed(col::ColumnChunk) = col.ℓ ≠ col.compressed_ℓ
 
+#TODO: this will need a few things from the schema, including max defn, repn levels and whether it
+#has them
+
 function ColumnChunk(c::Meta.ColumnChunk, buf::AbstractVector{UInt8})
     m = c.meta_data
     t = parqbasetype(m._type)

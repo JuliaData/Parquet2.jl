@@ -7,8 +7,10 @@ const pandas = pyimport("pandas")
 
 
 function maketest()
+    vn = map(i -> rand() > 0.8 ? nothing : rand(0:15), 1:100)
     df = pandas.DataFrame(Dict("floats"=>rand(100),
                                "ints"=>rand(0:15, 100),
+                               "ints_missings"=>vn,
                                "strings"=>[randstring(rand(0:15)) for i ∈ 1:100],
                                "timestamp"=>now() .+ Minute.(1:100),
                               )
