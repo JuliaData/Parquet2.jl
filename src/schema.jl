@@ -127,23 +127,62 @@ end
 struct SchemaNode{𝒯<:ParquetType}
     name::String
     type::𝒯
-    children::Vector{SchemaNode}
+    children::OrderedDict{String,SchemaNode}
     field_id::Union{Nothing,Int}
+    hasnulls::Bool
+    isrepeated::Bool
 end
 
-AbstractTrees.children(s::SchemaNode) = s.children
+AbstractTrees.children(s::SchemaNode) = values(s.children)
 
-function SchemaNode(s::Meta.SchemaElement, children::AbstractVector=SchemaNode[])
+getchild(s::SchemaNode, name::AbstractString, default) = get(s.children, name, default)
+getchild(s::SchemaNode, name::AbstractString) = s.children[name]
+
+function Base.getindex(s::SchemaNode, p::AbstractVector{<:AbstractString})
+    n = s
+    for ϖ ∈ p
+        n = getchild(n, ϖ)
+    end
+    n
+end
+
+function SchemaNode(s::Meta.SchemaElement, children::AbstractDict=AbstractDict{<:AbstractString,<:SchemaNode})
     fid = thriftget(s, :field_id, nothing)
+    rtype = thriftgetenum(Meta.FieldRepetitionType, s, :repetition_type, :required)
+    hasnulls = rtype ≠ :required
+    isrepeated = rtype == :repeated
     t = parqtype(s)
-    SchemaNode{typeof(t)}(s.name, t, children, fid)
+    SchemaNode{typeof(t)}(s.name, t, children, fid, hasnulls, isrepeated)
 end
 
 function SchemaNode(ss::AbstractVector{<:Meta.SchemaElement}, i::Integer=1)
     s = ss[i]
     cidx = hasproperty(s, :num_children) ? [i+j for j ∈ 1:s.num_children] : []
-    SchemaNode(s, [SchemaNode(ss, j) for j ∈ cidx])
+    SchemaNode(s, OrderedDict(ss[j].name=>SchemaNode(ss, j) for j ∈ cidx))
 end
+
+"""
+    maxreplevel(r::SchemaNode, p)
+
+Compute the maximum repetition level for the node at path `p` from the root node `r`.
+"""
+function maxreplevel(r::SchemaNode, p::AbstractVector{<:AbstractString})
+    n = r[p]
+    l = n.isrepeated ? 1 : 0
+    length(p) ≤ 1 ? l : (l + maxreplevel(r, p[1:(end-1)]))
+end
+
+"""
+    maxdeflevel(r::SchemaNode, p)
+
+Compute the maximum definition level for the node at path `p` from the root node `r`.
+"""
+function maxdeflevel(r::SchemaNode, p::AbstractVector{<:AbstractString})
+    n = r[p]
+    l = n.hasnulls ? 1 : 0
+    length(p) ≤ 1 ? l : (l + maxdeflevel(r, p[1:(end-1)]))
+end
+
 
 abstract type PageHeader end
 
@@ -156,7 +195,8 @@ struct DataPageHeader <: PageHeader
 end
 
 function DataPageHeader(h::Meta.DataPageHeader)
-    DataPageHeader(h.num_values, nothing, h.num_values, Symbol(lowercase(enumstr(Meta.Encoding, h.encoding))), false)
+    DataPageHeader(h.num_values, nothing, h.num_values,
+                   Symbol(lowercase(enumstr(Meta.Encoding, h.encoding))), false)
 end
 
 function DataPageHeader(h::Meta.DataPageHeaderV2)
@@ -245,8 +285,12 @@ bufferview(col::ColumnChunk) = view(col.buffer, startindex(col):endindex(col))
 
 iscompressed(col::ColumnChunk) = col.ℓ ≠ col.compressed_ℓ
 
+# this only works from the root node for now
+SchemaNode(r::SchemaNode, col::ColumnChunk) = r[col.schema_path]
+
 #TODO: this will need a few things from the schema, including max defn, repn levels and whether it
 #has them
+
 
 function ColumnChunk(c::Meta.ColumnChunk, buf::AbstractVector{UInt8})
     m = c.meta_data
