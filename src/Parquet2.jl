@@ -1,6 +1,7 @@
 module Parquet2
 
-using Thrift, Tables, ShowCases, Dates, UUIDs, StaticArrays, AbstractTrees, DiskArrays, Arrow, OrderedCollections
+using Thrift, Tables, ShowCases, Dates, UUIDs, StaticArrays, AbstractTrees, Arrow
+using DiskArrays, FillArrays, LazyArrays, OrderedCollections
 using Mmap
 
 # TODO: remove!

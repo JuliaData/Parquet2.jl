@@ -1,6 +1,7 @@
 using Parquet2
 
 using Parquet2: Dataset, SchemaNode, PageIterator, ColumnChunk, Page
+using Parquet2: leb128encode, leb128decode
 
 includet("generate.jl")
 
@@ -10,8 +11,8 @@ ds = Dataset("test1.parq")
 
 col = ds.row_groups[1].columns[2]
 
-function parquet_testload()
-    t = Parquet.read_parquet("test1.parq")
+function parquet_testload(fname="test1.parq")
+    t = Parquet.read_parquet(fname)
     DataFrame(t)
 end
 
