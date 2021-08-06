@@ -239,10 +239,10 @@ end
 
 iscompressed(p::Page) = p.ℓ ≠ p.compressed_ℓ
 
-datalength(p::Page) = p.compressed_ℓ
+Base.length(p::Page) = p.compressed_ℓ
 
-startindex(p::Page) = p.startindex
-endindex(p::Page) = startindex(p) + datalength(p) - 1
+Base.firstindex(p::Page) = p.startindex
+Base.lastindex(p::Page) = firstindex(p) + length(p) - 1
 
 function Page(h::Meta.PageHeader, idx::Integer, buf::AbstractVector{UInt8})
     η = pageheader(h)
@@ -250,9 +250,7 @@ function Page(h::Meta.PageHeader, idx::Integer, buf::AbstractVector{UInt8})
                                            thriftget(h, :crc, nothing), buf)
 end
 
-bufferview(p::Page) = view(p.buffer, startindex(p):endindex(p))
-
-datapointer(p::Page) = pointer(p.buffer, p.offset)
+Base.view(p::Page) = view(p.buffer, firstindex(p):lastindex(p))
 
 
 #NOTE: these can contain arbitrarily many pages but only point us directly to the first
@@ -276,12 +274,12 @@ Base.Dict(kv::AbstractVector{<:Meta.KeyValue}) = Dict{String,String}(Pair.(kv))
 filepath(col::ColumnChunk) = col.file_path
 
 # pretty sure this is always true, but it makes me a bit nervous
-datalength(col::ColumnChunk) = col.compressed_ℓ
+Base.length(col::ColumnChunk) = col.compressed_ℓ
 
-startindex(col::ColumnChunk) = col.startindex
-endindex(col::ColumnChunk) = startindex(col) + datalength(col) - 1
+Base.firstindex(col::ColumnChunk) = col.startindex
+Base.lastindex(col::ColumnChunk) = firstindex(col) + length(col) - 1
 
-bufferview(col::ColumnChunk) = view(col.buffer, startindex(col):endindex(col))
+Base.view(col::ColumnChunk) = view(col.buffer, firstindex(col):lastindex(col))
 
 iscompressed(col::ColumnChunk) = col.ℓ ≠ col.compressed_ℓ
 
@@ -291,12 +289,19 @@ SchemaNode(r::SchemaNode, col::ColumnChunk) = r[col.schema_path]
 #TODO: this will need a few things from the schema, including max defn, repn levels and whether it
 #has them
 
+function initial_page_offset(c::Meta.ColumnChunk)
+    m = c.meta_data
+    o = m.data_page_offset
+    hasproperty(m, :index_page_offset) && (o = min(o, m.index_page_offset))
+    hasproperty(m, :dictionary_page_offset) && (o = min(o, m.dictionary_page_offset))
+    o
+end
 
 function ColumnChunk(c::Meta.ColumnChunk, buf::AbstractVector{UInt8})
     m = c.meta_data
     t = parqbasetype(m._type)
     meta = hasproperty(m, :key_value_metadata) ? Dict(m.key_value_metadata) : Dict{String,String}()
-    ColumnChunk{typeof(t),typeof(buf)}(t, thriftget(c, :file_path, ""), c.file_offset+1, m.path_in_schema,
+    ColumnChunk{typeof(t),typeof(buf)}(t, thriftget(c, :file_path, ""), initial_page_offset(c)+1, m.path_in_schema,
                                        m.num_values, m.total_uncompressed_size, m.total_compressed_size,
                                        meta, m.data_page_offset, Page[], buf)
 end
@@ -307,16 +312,16 @@ end
 
 filepath(piter::PageIterator) = filepath(piter.col)
 
-startindex(piter::PageIterator) = startindex(piter.col)
-endindex(piter::PageIterator) = endindex(piter.col)
+Base.firstindex(piter::PageIterator) = firstindex(piter.col)
+Base.lastindex(piter::PageIterator) = lastindex(piter.col)
 
 Base.IteratorSize(::PageIterator) = Base.SizeUnknown()
 
-function Base.iterate(piter::PageIterator, idx::Integer=startindex(piter))
-    idx > endindex(piter) && return nothing
+function Base.iterate(piter::PageIterator, idx::Integer=firstindex(piter))
+    idx ≥ lastindex(piter) && return nothing
     ph, δ = readthriftδ(piter.col.buffer, Meta.PageHeader, idx)
     p = Page(ph, idx + δ, piter.col.buffer)
-    p, idx + δ + datalength(p)
+    p, idx + δ + length(p)
 end
 
 function pages!(col::ColumnChunk)

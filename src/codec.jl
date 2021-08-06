@@ -18,10 +18,27 @@ end
 bitmask(::Type{𝒯}, β::Integer) where {𝒯} = bitmask(𝒯, 1, β)
 
 """
+    bitwidth(n::Integer)
+
+Compute the width in bits needed to encode integer `n`, truncating leading zeros.  For example, `1` has a width of `1`,
+`3` has a width of `2`, `8` has a width of `4`, et cetera.
+"""
+bitwidth(n::Integer) = ceil(Int, log(2, n+1))
+
+"""
+    bytewidth(n::Integer)
+
+Compute the width in bytes needed to encode integer `n` truncating leading zeros beyond the nearest byte boundary.
+For example, anything expressible as a `UInt8` has a byte width of `1`, anything expressible as a `UInt16` has a
+byte width of `2`, et cetera.
+"""
+bytewidth(n::Integer) = cld(bitwidth(n), 8)
+
+"""
     leb128encode(n::Unsigned)
     leb128encode(io::IO, n::Unsigned)
 
-Encode the integer `n` as a byte array according to the 
+Encode the integer `n` as a byte array according to the
 [LEB128](https://en.wikipedia.org/wiki/LEB128) encoding scheme.
 """
 function leb128encode(n::Unsigned)
@@ -76,19 +93,40 @@ function leb128decode(::Type{𝒯}, io::IO) where {𝒯<:Unsigned}
     o
 end
 
-#TODO finish!
-function _decode_bitpacked(io::IO, n::Integer)
+"""
+    readfixed(io, 𝒯, N, v=zero(𝒯))
 
+Read a `𝒯 <: Integer` from the first `N` bytes of `io`.  This is for reading integers which have had
+their leading zeros truncated.
+"""
+function readfixed(io::IO, ::Type{𝒯}, N::Integer, v::𝒯=zero(𝒯)) where {𝒯<:Integer}
+    for n ∈ 0:(N-1)
+        b = convert(𝒯, read(io, UInt8))
+        v = v | (b << 8n)
+    end
+    v
 end
 
-function decode_hybrid(::Type{𝒯}, io::IO, N::Integer=-1) where {𝒯}
+#TODO finish!
+function _decode_bitpacked(io::IO, n::Integer)
+    error("some dumbass hasn't implemented this yet")
+end
+
+"""
+    decodehybrid(𝒯, io::IO, N=1)
+
+Decode an array of values of type `𝒯` from the `io` with fixed bit width `N` according to the Parquet
+[hybrid encoding](https://github.com/apache/parquet-format/blob/master/Encodings.md#run-length-encoding--bit-packing-hybrid-rle--3)
+scheme.  In particular, this is used for page "definition and repetition levels".
+"""
+function decodehybrid(::Type{𝒯}, io::IO, N::Integer=1) where {𝒯}
+    n = Int(read(io, UInt32))
     p₀ = position(io)
-    n = read(io, Int32)
     vs = Fill{𝒯,1,Tuple{Base.OneTo{Int}}}[]
-    while position(io) - p₀ ≤ n
+    while position(io) - p₀ < n
         h = Int(leb128decode(UInt32, io))
         if iseven(h)
-            push!(vs, Fill(read(io, 𝒯), h >> 1))
+            push!(vs, Fill(readfixed(io, 𝒯, N), h >> 1))
         else
             push!(vs, _decode_bitpacked(io, h >> 1))
         end

@@ -17,6 +17,7 @@ import .Metadata; const Meta = Metadata
 include("schema.jl")
 include("dataset.jl")
 include("codec.jl")
+include("read.jl")
 include("utils.jl")
 
 end

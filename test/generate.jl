@@ -7,12 +7,11 @@ const pandas = pyimport("pandas")
 
 
 function maketest()
-    vn = map(i -> rand() > 0.8 ? nothing : rand(0:15), 1:100)
-    df = pandas.DataFrame(Dict("floats"=>rand(100),
-                               "ints"=>rand(0:15, 100),
-                               "ints_missings"=>vn,
-                               "strings"=>[randstring(rand(0:15)) for i ∈ 1:100],
-                               "timestamp"=>now() .+ Minute.(1:100),
+    df = pandas.DataFrame(Dict("floats"=>collect(range(0.0, 1.0, length=100)),
+                               "ints"=>collect(1:100),
+                               "ints_missings"=>[1; nothing; 3:100],
+                               "strings"=>["what up" for i ∈ 1:100],
+                               "timestamp"=>DateTime(1970,1,1) .+ Minute.(1:100),
                               )
                          )
     #set!(df.ints, 0, pynone)
@@ -20,6 +19,7 @@ function maketest()
 end
 
 function savetest(fname="test1.parq", df=maketest())
+    isfile(fname) && rm(fname)
     fastparquet.write(fname, df, times="int64")
 end
 
