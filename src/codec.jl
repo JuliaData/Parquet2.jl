@@ -115,7 +115,7 @@ end
 """
     decodehybrid(𝒯, io::IO, N=1)
 
-Decode an array of values of type `𝒯` from the `io` with fixed bit width `N` according to the Parquet
+Decode an array of values of type `𝒯` from the `io` with fixed byte width `N` according to the Parquet
 [hybrid encoding](https://github.com/apache/parquet-format/blob/master/Encodings.md#run-length-encoding--bit-packing-hybrid-rle--3)
 scheme.  In particular, this is used for page "definition and repetition levels".
 """

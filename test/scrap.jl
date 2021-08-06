@@ -2,6 +2,7 @@ using Parquet2
 
 using Parquet2: Dataset, SchemaNode, PageIterator, ColumnChunk, Page
 using Parquet2: leb128encode, leb128decode
+using Parquet2: load, loadnullable
 
 includet("generate.jl")
 

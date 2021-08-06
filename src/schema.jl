@@ -244,6 +244,8 @@ Base.length(p::Page) = p.compressed_ℓ
 Base.firstindex(p::Page) = p.startindex
 Base.lastindex(p::Page) = firstindex(p) + length(p) - 1
 
+nvalues(p::Page) = p.header.n
+
 function Page(h::Meta.PageHeader, idx::Integer, buf::AbstractVector{UInt8})
     η = pageheader(h)
     Page{η.encoding,typeof(η),typeof(buf)}(η, idx, h.uncompressed_page_size, h.compressed_page_size,
@@ -281,10 +283,17 @@ Base.lastindex(col::ColumnChunk) = firstindex(col) + length(col) - 1
 
 Base.view(col::ColumnChunk) = view(col.buffer, firstindex(col):lastindex(col))
 
+juliabasetype(col::ColumnChunk) = juliatype(col.type)
+
+nvalues(col::ColumnChunk) = col.n
+
 iscompressed(col::ColumnChunk) = col.ℓ ≠ col.compressed_ℓ
 
 # this only works from the root node for now
 SchemaNode(r::SchemaNode, col::ColumnChunk) = r[col.schema_path]
+
+maxreplevel(r::SchemaNode, col::ColumnChunk) = maxreplevel(r, col.schema_path)
+maxdeflevel(r::SchemaNode, col::ColumnChunk) = maxdeflevel(r, col.schema_path)
 
 #TODO: this will need a few things from the schema, including max defn, repn levels and whether it
 #has them
@@ -332,6 +341,33 @@ function pages!(col::ColumnChunk)
     col.pages
 end
 pages(col::ColumnChunk) = isempty(col.pages) ? pages!(col) : col.pages
+
+
+struct PageLoader{𝒯<:ParquetType,𝒮<:ParquetBitsType,
+                  ℰ,ℋ<:PageHeader,
+                  ℬ<:AbstractVector{UInt8}}
+    node::SchemaNode{𝒯}
+    column::ColumnChunk{𝒮,ℬ}
+    page::Page{ℰ,ℋ,ℬ}
+end
+
+function PageLoader(r::SchemaNode{𝒯}, col::ColumnChunk{𝒮,ℬ}, p::Page{ℰ,ℋ,ℬ}) where {𝒯,𝒮,ℰ,ℋ,ℬ}
+    PageLoader{𝒯,𝒮,ℰ,ℋ,ℬ}(r[col.schema_path], col, p)
+end
+PageLoader(r::SchemaNode, col::ColumnChunk, i::Integer=1) = PageLoader(r, col, pages(col)[1])
+
+Base.startindex(pl::PageLoader) = startindex(pl.page)
+Base.lastindex(pl::PageLoader) = lastindex(pl.page)
+
+Base.length(pl::PageLoader) = length(pl.page)
+
+Base.view(pl::PageLoader) = view(pl.page)
+
+maxreplevel(pl::PageLoader) = maxreplevel(pl.column)
+maxdeflevel(pl::PageLoader) = maxdeflevel(pl.column)
+
+juliabasetype(pl::PageLoader) = juliabasetype(pl.column)
+
 
 struct RowGroup{ℬ<:AbstractVector{UInt8}}
     columns::Vector{ColumnChunk}

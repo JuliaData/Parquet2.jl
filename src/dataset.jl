@@ -23,9 +23,9 @@ function Dataset(fname::AbstractString)
 end
 
 # TODO: this is temporary but the default was pissing me off
-Base.show(io::IO, f::Dataset) = print(io, "Parquet2.Dataset($(datalength(f)))")
+Base.show(io::IO, f::Dataset) = print(io, "Parquet2.Dataset($(length(f)))")
 
-datalength(f::Dataset) = length(f.data_main)
+Base.length(f::Dataset) = length(f.data_main)
 
 _min_parquet_size() = 2*length(MAGIC) + FOOTER_LENGTH
 
@@ -39,7 +39,7 @@ function readmetalength(io::IO, n::Integer)
     end
 end
 readmetalength(v::AbstractVector{UInt8}) = readmetalength(IOBuffer(v), length(v))
-readmetalength(f::Dataset, v::AbstractVector{UInt8}=f.data_main) = readmetalength(IOBuffer(v), datalength(f))
+readmetalength(f::Dataset, v::AbstractVector{UInt8}=f.data_main) = readmetalength(IOBuffer(v), length(f))
 
 readthrift(v::AbstractVector{UInt8}, ::Type{𝒯}) where {𝒯} = read(TCompactProtocol(TMemoryTransport(v)), 𝒯)
 readthrift(io::IO, ::Type{𝒯}) where {𝒯} = read(TCompactProtocol(TFileTransport(io)), 𝒯)
@@ -71,5 +71,5 @@ function readmeta(io::IO, n::Integer)
     m
 end
 readmeta(v::AbstractVector{UInt8}) = readmeta(IOBuffer(v), length(v))
-readmeta(f::Dataset, v::AbstractVector{UInt8}=f.data_main) = readmeta(IOBuffer(v), datalength(f))
+readmeta(f::Dataset, v::AbstractVector{UInt8}=f.data_main) = readmeta(IOBuffer(v), length(f))
 
