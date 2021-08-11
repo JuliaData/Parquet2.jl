@@ -155,6 +155,8 @@ function SchemaNode(s::Meta.SchemaElement, children::AbstractDict=AbstractDict{<
     SchemaNode{typeof(t)}(s.name, t, children, fid, hasnulls, isrepeated)
 end
 
+parqtype(s::SchemaNode{𝒯}) where {𝒯} = 𝒯
+
 function SchemaNode(ss::AbstractVector{<:Meta.SchemaElement}, i::Integer=1)
     s = ss[i]
     cidx = hasproperty(s, :num_children) ? [i+j for j ∈ 1:s.num_children] : []
@@ -228,16 +230,17 @@ function pageheader(h::Meta.PageHeader)
     end
 end
 
-struct Page{ℰ,ℋ<:PageHeader,ℬ<:AbstractVector{UInt8}}
+struct Page{ℰ,ℋ<:PageHeader}
     header::ℋ
-    startindex::Int
     ℓ::Int
     compressed_ℓ::Int
     crc::Union{Nothing,Int}
-    buffer::ℬ
+    buffer::PageBuffer
 end
 
 iscompressed(p::Page) = p.ℓ ≠ p.compressed_ℓ
+
+pagelength(ph::Meta.PageHeader) = min(ph.uncompressed_page_size, ph.compressed_page_size)
 
 Base.length(p::Page) = p.compressed_ℓ
 
@@ -246,17 +249,17 @@ Base.lastindex(p::Page) = firstindex(p) + length(p) - 1
 
 nvalues(p::Page) = p.header.n
 
-function Page(h::Meta.PageHeader, idx::Integer, buf::AbstractVector{UInt8})
+function Page(h::Meta.PageHeader, buf::PageBuffer)
     η = pageheader(h)
-    Page{η.encoding,typeof(η),typeof(buf)}(η, idx, h.uncompressed_page_size, h.compressed_page_size,
+    Page{η.encoding,typeof(η),typeof(buf)}(η, h.uncompressed_page_size, h.compressed_page_size,
                                            thriftget(h, :crc, nothing), buf)
 end
 
 Base.view(p::Page) = view(p.buffer, firstindex(p):lastindex(p))
 
 
-#NOTE: these can contain arbitrarily many pages but only point us directly to the first
-struct ColumnChunk{𝒯<:ParquetBitsType,ℬ<:AbstractVector{UInt8}}
+# this can have arbitrarily many pages, in newer versions there is a page index
+struct ColumnChunk{𝒯<:ParquetBitsType,ℱ<:Fetcher}
     type::𝒯
     file_path::String  # if empty, belongs to the main file
     startindex::Int
@@ -267,7 +270,7 @@ struct ColumnChunk{𝒯<:ParquetBitsType,ℬ<:AbstractVector{UInt8}}
     metadata::Dict{String,String}
     page_offset::Int
     pages::Vector{Page}
-    buffer::ℬ
+    fetcher::ℱ
 end
 
 Base.Pair(kv::Meta.KeyValue) = kv.key=>thriftget(kv, :value, "")
@@ -281,7 +284,7 @@ Base.length(col::ColumnChunk) = col.compressed_ℓ
 Base.firstindex(col::ColumnChunk) = col.startindex
 Base.lastindex(col::ColumnChunk) = firstindex(col) + length(col) - 1
 
-Base.view(col::ColumnChunk) = view(col.buffer, firstindex(col):lastindex(col))
+fetch(col::ColumnChunk) = fetch(col.fetcher, firstindex(col):lastindex(col))
 
 juliabasetype(col::ColumnChunk) = juliatype(col.type)
 
@@ -295,9 +298,6 @@ SchemaNode(r::SchemaNode, col::ColumnChunk) = r[col.schema_path]
 maxreplevel(r::SchemaNode, col::ColumnChunk) = maxreplevel(r, col.schema_path)
 maxdeflevel(r::SchemaNode, col::ColumnChunk) = maxdeflevel(r, col.schema_path)
 
-#TODO: this will need a few things from the schema, including max defn, repn levels and whether it
-#has them
-
 function initial_page_offset(c::Meta.ColumnChunk)
     m = c.meta_data
     o = m.data_page_offset
@@ -306,17 +306,17 @@ function initial_page_offset(c::Meta.ColumnChunk)
     o
 end
 
-function ColumnChunk(c::Meta.ColumnChunk, buf::AbstractVector{UInt8})
+function ColumnChunk(c::Meta.ColumnChunk, f::Fetcher)
     m = c.meta_data
     t = parqbasetype(m._type)
     meta = hasproperty(m, :key_value_metadata) ? Dict(m.key_value_metadata) : Dict{String,String}()
-    ColumnChunk{typeof(t),typeof(buf)}(t, thriftget(c, :file_path, ""), initial_page_offset(c)+1, m.path_in_schema,
-                                       m.num_values, m.total_uncompressed_size, m.total_compressed_size,
-                                       meta, m.data_page_offset, Page[], buf)
+    ColumnChunk{typeof(t),typeof(f)}(t, thriftget(c, :file_path, ""), initial_page_offset(c)+1, m.path_in_schema,
+                                     m.num_values, m.total_uncompressed_size, m.total_compressed_size,
+                                     meta, m.data_page_offset, Page[], f)
 end
 
-struct PageIterator{𝒯<:ParquetBitsType,ℬ<:AbstractVector{UInt8}}
-    col::ColumnChunk{𝒯,ℬ}
+struct PageIterator{𝒯<:ParquetBitsType,ℱ<:Fetcher}
+    col::ColumnChunk{𝒯,ℱ}
 end
 
 filepath(piter::PageIterator) = filepath(piter.col)
@@ -328,9 +328,12 @@ Base.IteratorSize(::PageIterator) = Base.SizeUnknown()
 
 function Base.iterate(piter::PageIterator, idx::Integer=firstindex(piter))
     idx ≥ lastindex(piter) && return nothing
+    #FIX: the below
     ph, δ = readthriftδ(piter.col.buffer, Meta.PageHeader, idx)
-    p = Page(ph, idx + δ, piter.col.buffer)
-    p, idx + δ + length(p)
+    a = idx + δ
+    b = a + pagelength(ph)
+    p = Page(ph, PageBuffer(idx + δ, a, b))
+    p, b
 end
 
 function pages!(col::ColumnChunk)
@@ -344,44 +347,47 @@ pages(col::ColumnChunk) = isempty(col.pages) ? pages!(col) : col.pages
 
 
 struct PageLoader{𝒯<:ParquetType,𝒮<:ParquetBitsType,
-                  ℰ,ℋ<:PageHeader,
-                  ℬ<:AbstractVector{UInt8}}
+                  ℰ,ℋ<:PageHeader}
+    schema::SchemaNode  # this is the root node; still needed here for metadata
     node::SchemaNode{𝒯}
-    column::ColumnChunk{𝒮,ℬ}
-    page::Page{ℰ,ℋ,ℬ}
+    column::ColumnChunk{𝒮}
+    page::Page{ℰ,ℋ}
+
+    function PageLoader(r::SchemaNode{𝒯}, col::ColumnChunk{𝒮}, p::Page{ℰ,ℋ}) where {𝒯,𝒮,ℰ,ℋ}
+        n = r[col.schema_path]
+        new{parqtype(n),𝒮,ℰ,ℋ}(r, n, col, p)
+    end
 end
 
-function PageLoader(r::SchemaNode{𝒯}, col::ColumnChunk{𝒮,ℬ}, p::Page{ℰ,ℋ,ℬ}) where {𝒯,𝒮,ℰ,ℋ,ℬ}
-    PageLoader{𝒯,𝒮,ℰ,ℋ,ℬ}(r[col.schema_path], col, p)
-end
-PageLoader(r::SchemaNode, col::ColumnChunk, i::Integer=1) = PageLoader(r, col, pages(col)[1])
+PageLoader(r::SchemaNode, col::ColumnChunk, i::Integer=1)  = PageLoader(r, col, pages(col)[1])
 
-Base.startindex(pl::PageLoader) = startindex(pl.page)
+Base.firstindex(pl::PageLoader) = startindex(pl.page)
 Base.lastindex(pl::PageLoader) = lastindex(pl.page)
 
 Base.length(pl::PageLoader) = length(pl.page)
 
 Base.view(pl::PageLoader) = view(pl.page)
 
-maxreplevel(pl::PageLoader) = maxreplevel(pl.column)
-maxdeflevel(pl::PageLoader) = maxdeflevel(pl.column)
+maxreplevel(pl::PageLoader) = maxreplevel(pl.schema, pl.column)
+maxdeflevel(pl::PageLoader) = maxdeflevel(pl.schema, pl.column)
 
 juliabasetype(pl::PageLoader) = juliabasetype(pl.column)
 
+nvalues(pl::PageLoader) = nvalues(pl.page)
 
-struct RowGroup{ℬ<:AbstractVector{UInt8}}
+struct RowGroup{ℱ<:Fetcher}
     columns::Vector{ColumnChunk}
     ℓ::Int  # size in bytes
     nrows::Int
     startindex::Union{Nothing,Int}
     compressed_ℓ::Union{Nothing,Int}
     ordinal::Union{Nothing,Int}
-    buffer::ℬ  # underlying data to read from
+    fetcher::ℱ
 end
 
-function RowGroup(rg::Meta.RowGroup, buf::AbstractVector{UInt8})
+function RowGroup(rg::Meta.RowGroup, f::Fetcher)
     idx = hasproperty(rg, :file_offset) ? rg.file_offset+1 : nothing
-    RowGroup{typeof(buf)}(ColumnChunk.(rg.columns, (buf,)), rg.total_byte_size, rg.num_rows,
-                          idx, thriftget(rg, :total_compressed_size, nothing),
-                          thriftget(rg, :ordinal, nothing), buf)
+    RowGroup(ColumnChunk.(rg.columns, (f,)), rg.total_byte_size, rg.num_rows,
+             idx, thriftget(rg, :total_compressed_size, nothing),
+             thriftget(rg, :ordinal, nothing), f)
 end

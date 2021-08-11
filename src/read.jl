@@ -7,6 +7,7 @@ function loadnullable(pl::PageLoader, max_level::Integer=1)
     io = IOBuffer(view(pl))
     r = decodehybrid(UInt32, io, bytewidth(max_level))
     n = count(!iszero, r)
+    @infiltrate
     v = if n == nvalues(pl)
         Arrow.Primitive(juliabasetype(pl), read(io), Arrow.ValidityBitmap(ones(Bool, n)), pl.page.buffer, n,
                         Dict{String,String}())
@@ -21,5 +22,6 @@ function load(pl::PageLoader)
     if mr > 0
         error("some dumbass didn't implement repetition levels yet")
     end
-    md > 0 ? loadnullable(pl, mr) : load(pl)
+    #TODO: need other methods
+    md > 0 ? loadnullable(pl, md) : load(pl)
 end

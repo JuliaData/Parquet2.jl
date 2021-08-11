@@ -125,6 +125,7 @@ function decodehybrid(::Type{𝒯}, io::IO, N::Integer=1) where {𝒯}
     vs = Fill{𝒯,1,Tuple{Base.OneTo{Int}}}[]
     while position(io) - p₀ < n
         h = Int(leb128decode(UInt32, io))
+        @infiltrate
         if iseven(h)
             push!(vs, Fill(readfixed(io, 𝒯, N), h >> 1))
         else
