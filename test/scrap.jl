@@ -3,6 +3,7 @@ using Parquet2
 using Parquet2: Dataset, SchemaNode, PageIterator, ColumnChunk, Page, PageLoader
 using Parquet2: leb128encode, leb128decode
 using Parquet2: load, loadnullable
+using Parquet2: Fetcher, VectorFetcher, FetcherIO
 
 includet("generate.jl")
 
@@ -10,7 +11,6 @@ savetest()
 
 ds = Dataset("test1.parq")
 
-#=
 col = ds.row_groups[1].columns[3]
 
 function parquet_testload(fname="test1.parq")
@@ -21,4 +21,4 @@ end
 Parquet2.pages!(col)
 
 pl = PageLoader(ds.schema, col)
-=#
+

@@ -317,6 +317,12 @@ end
 
 struct PageIterator{𝒯<:ParquetBitsType,ℱ<:Fetcher}
     col::ColumnChunk{𝒯,ℱ}
+    metadata_fetch_size::Int
+end
+
+#TODO: fetch size needs to be a settable option from column and probably dataset
+function PageIterator(col::ColumnChunk{𝒯,ℱ}, n::Integer=1024) where {𝒯,ℱ}
+    PageIterator{𝒯,ℱ}(col, n)
 end
 
 filepath(piter::PageIterator) = filepath(piter.col)
@@ -328,8 +334,8 @@ Base.IteratorSize(::PageIterator) = Base.SizeUnknown()
 
 function Base.iterate(piter::PageIterator, idx::Integer=firstindex(piter))
     idx ≥ lastindex(piter) && return nothing
-    #FIX: the below
-    ph, δ = readthriftδ(piter.col.buffer, Meta.PageHeader, idx)
+    fio = FetcherIO(piter.col.fetcher, idx:(idx+piter.metadata_fetch_size))
+    ph, δ = readthriftδ(fio, Meta.PageHeader, idx)
     a = idx + δ
     b = a + pagelength(ph)
     p = Page(ph, PageBuffer(idx + δ, a, b))
@@ -387,7 +393,8 @@ end
 
 function RowGroup(rg::Meta.RowGroup, f::Fetcher)
     idx = hasproperty(rg, :file_offset) ? rg.file_offset+1 : nothing
-    RowGroup(ColumnChunk.(rg.columns, (f,)), rg.total_byte_size, rg.num_rows,
+    cols = ColumnChunk[ColumnChunk(c, f) for c ∈ rg.columns]
+    RowGroup(cols, rg.total_byte_size, rg.num_rows,
              idx, thriftget(rg, :total_compressed_size, nothing),
              thriftget(rg, :ordinal, nothing), f)
 end

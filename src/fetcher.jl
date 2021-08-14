@@ -38,4 +38,69 @@ fetch(f::VectorFetcher, ab::AbstractUnitRange) = f.v[ab]
 
 PageBuffer(f::VectorFetcher, a::Integer, b::Integer) = PageBuffer(f.v, a, b)
 
-#TODO: will need something for reading a small but unknown amount of data for thrift metadata
+#TODO: need to implement non-copying version where appropriate
+
+"""
+    FetcherIO <: IO
+
+An `IO` stream that returns bytes from a [`Fetcher`](@ref) object by fetching chunks
+of a pre-determined size.  Will pull new data only on construction and when reading
+requires unfetched data.
+
+## Constructors
+```julia
+FetcherIO(f::Fetcher, r::AbstractUnitRange, n::Integer=length(r))
+```
+
+## Arguments
+- `f`: the fetcher to pull data with
+- `r`: a range giving the initial block of bytes.  will be fetched on construction
+- `n`: number of bytes to pull if new data needs to be pulled.
+"""
+mutable struct FetcherIO{ℱ<:Fetcher} <: IO
+    fetcher::ℱ
+    r::UnitRange{Int}
+    n::Int  # number of bytes to pull
+    io::IOBuffer
+end
+
+function FetcherIO(f::Fetcher, r::AbstractUnitRange, n::Integer=length(r))
+    FetcherIO{typeof(f)}(f, r, n, IOBuffer(fetch(f, r), read=true, write=true))
+end
+
+"""
+    positionindex(fio::FetcherIO)
+
+Returns the index corresponding to the position of the local buffer, corresponding
+to the index of the *next* byte pulled.
+"""
+positionindex(fio::FetcherIO) = first(fio.r) + position(fio.io)
+
+"""
+    fetchnext!(fio::FetcherIO)
+
+Fetch the next block of data.
+"""
+function fetchnext!(fio::FetcherIO)
+    mark(fio.io)
+    seekend(fio.io)
+    n = positionindex(fio)
+    m = min(length(fio.fetcher), n + fio.n - 1)
+    write(fio.io, fetch(fio.fetcher, n:m))
+    fio.r = first(fio.r):m
+    reset(fio.io)
+    fio
+end
+
+function Base.read(fio::FetcherIO, ::Type{UInt8})
+    last(fio.r) < positionindex(fio) < length(fio.fetcher) && fetchnext!(fio)
+    read(fio.io, UInt8)
+end
+
+function Base.unsafe_read(fio::FetcherIO, p::Ptr{UInt8}, n::UInt)
+    m = min(positionindex(fio)+n-1, length(fio.fetcher))
+    last(fio.r) < positionindex(fio) && fetchnext!(fio)
+    unsafe_read(fio.io, p, n)
+end
+
+Base.eof(fio::FetcherIO) = positionindex(fio) > length(fio.fetcher)
