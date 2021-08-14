@@ -244,18 +244,18 @@ pagelength(ph::Meta.PageHeader) = min(ph.uncompressed_page_size, ph.compressed_p
 
 Base.length(p::Page) = p.compressed_ℓ
 
-Base.firstindex(p::Page) = p.startindex
-Base.lastindex(p::Page) = firstindex(p) + length(p) - 1
+Base.firstindex(p::Page) = firstindex(p)
+Base.lastindex(p::Page) = lastindex(p)
 
 nvalues(p::Page) = p.header.n
 
 function Page(h::Meta.PageHeader, buf::PageBuffer)
     η = pageheader(h)
-    Page{η.encoding,typeof(η),typeof(buf)}(η, h.uncompressed_page_size, h.compressed_page_size,
+    Page{η.encoding,typeof(η)}(η, h.uncompressed_page_size, h.compressed_page_size,
                                            thriftget(h, :crc, nothing), buf)
 end
 
-Base.view(p::Page) = view(p.buffer, firstindex(p):lastindex(p))
+Base.view(p::Page) = view(p.buffer)
 
 
 # this can have arbitrarily many pages, in newer versions there is a page index
@@ -335,10 +335,10 @@ Base.IteratorSize(::PageIterator) = Base.SizeUnknown()
 function Base.iterate(piter::PageIterator, idx::Integer=firstindex(piter))
     idx ≥ lastindex(piter) && return nothing
     fio = FetcherIO(piter.col.fetcher, idx:(idx+piter.metadata_fetch_size))
-    ph, δ = readthriftδ(fio, Meta.PageHeader, idx)
+    ph, δ = readthriftδ(fio, Meta.PageHeader)
     a = idx + δ
-    b = a + pagelength(ph)
-    p = Page(ph, PageBuffer(idx + δ, a, b))
+    b = a + pagelength(ph) - 1
+    p = Page(ph, PageBuffer(piter.col.fetcher, a, b))
     p, b
 end
 

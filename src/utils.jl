@@ -38,3 +38,29 @@ function thriftgetenum(t, x, s, d::Symbol)
     hasproperty(x, s) || return d
     thriftenum(t, getproperty(x, s))
 end
+
+readthrift(v::AbstractVector{UInt8}, ::Type{𝒯}) where {𝒯} = read(TCompactProtocol(TMemoryTransport(v)), 𝒯)
+readthrift(io::IO, ::Type{𝒯}) where {𝒯} = read(TCompactProtocol(TFileTransport(io)), 𝒯)
+
+function readthrift(io::IO, ::Type{𝒯}, i::Integer) where {𝒯}
+    fixedpos(io) do o
+        seek(o, i-1)
+        readthrift(o, 𝒯)
+    end
+end
+readthrift(v::AbstractVector{UInt8}, ::Type{𝒯}, i::Integer) where {𝒯} = readthrift(IOBuffer(v), 𝒯, i-1)
+
+"""
+    readthriftδ(io, 𝒯)
+
+Read the thrift typte `𝒯` returning `o, δ` where `o` is the object read and `δ` is the number of bytes read.
+"""
+function readthriftδ(io::IO, ::Type{𝒯}) where {𝒯}
+    n = position(io)
+    o = read(TCompactProtocol(TFileTransport(io)), 𝒯)
+    δ = position(io) - n
+    o, δ
+end
+readthriftδ(v::AbstractVector{UInt8}, ::Type{𝒯}) where {𝒯} = readthriftδ(IOBuffer(v), 𝒯)
+
+

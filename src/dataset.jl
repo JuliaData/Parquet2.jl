@@ -35,27 +35,7 @@ function readmetalength(f::Fetcher)
 end
 readmetalength(ds::Dataset) = readmetalength(ds.main_fetcher)
 
-readthrift(v::AbstractVector{UInt8}, ::Type{𝒯}) where {𝒯} = read(TCompactProtocol(TMemoryTransport(v)), 𝒯)
-readthrift(io::IO, ::Type{𝒯}) where {𝒯} = read(TCompactProtocol(TFileTransport(io)), 𝒯)
-
-function readthrift(io::IO, ::Type{𝒯}, i::Integer) where {𝒯}
-    fixedpos(io) do o
-        seek(o, i-1)
-        readthrift(o, 𝒯)
-    end
-end
-readthrift(v::AbstractVector{UInt8}, ::Type{𝒯}, i::Integer) where {𝒯} = readthrift(IOBuffer(v), 𝒯, i-1)
-
 #TODO: ok, now how the hell are we going to handle reading thrift??
-
-function readthriftδ(io::IO, ::Type{𝒯}, i::Integer=1) where {𝒯}
-    seek(io, i-1)
-    n = position(io)
-    o = read(TCompactProtocol(TFileTransport(io)), 𝒯)
-    δ = position(io) - n
-    o, δ
-end
-readthriftδ(v::AbstractVector{UInt8}, ::Type{𝒯}, i::Integer=1) where {𝒯} = readthriftδ(IOBuffer(v), 𝒯, i)
 
 function readmeta(f::Fetcher)
     ℓ = readmetalength(f)

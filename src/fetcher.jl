@@ -15,6 +15,11 @@ end
 
 Base.view(pb::PageBuffer) = view(pb.v, pb.a:pb.b)
 
+Base.firstindex(pb::PageBuffer) = pb.a
+Base.lastindex(pb::PageBuffer) = pb.b
+
+Base.length(pb::PageBuffer) = pb.b - pb.a + 1
+
 
 struct GenericFetcher{ℱ} <: Fetcher
     ℓ::Int
@@ -75,6 +80,8 @@ Returns the index corresponding to the position of the local buffer, correspondi
 to the index of the *next* byte pulled.
 """
 positionindex(fio::FetcherIO) = first(fio.r) + position(fio.io)
+
+Base.position(fio::FetcherIO) = positionindex(fio) - 1
 
 """
     fetchnext!(fio::FetcherIO)

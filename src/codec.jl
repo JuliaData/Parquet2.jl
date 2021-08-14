@@ -95,6 +95,7 @@ end
 
 """
     readfixed(io, 𝒯, N, v=zero(𝒯))
+    readfixed(w::AbstractVector{UInt8}, 𝒯, N, i=1, v=zero(𝒯))
 
 Read a `𝒯 <: Integer` from the first `N` bytes of `io`.  This is for reading integers which have had
 their leading zeros truncated.
@@ -102,6 +103,14 @@ their leading zeros truncated.
 function readfixed(io::IO, ::Type{𝒯}, N::Integer, v::𝒯=zero(𝒯)) where {𝒯<:Integer}
     for n ∈ 0:(N-1)
         b = convert(𝒯, read(io, UInt8))
+        v = v | (b << 8n)
+    end
+    v
+end
+function readfixed(w::AbstractArray{UInt8}, ::Type{𝒯}, N::Integer, i::Integer=1, v::𝒯=zero(𝒯)) where {𝒯<:Integer}
+    for n ∈ 0:(N-1)
+        b = convert(𝒯, w[i])
+        i += 1
         v = v | (b << 8n)
     end
     v
@@ -125,7 +134,6 @@ function decodehybrid(::Type{𝒯}, io::IO, N::Integer=1) where {𝒯}
     vs = Fill{𝒯,1,Tuple{Base.OneTo{Int}}}[]
     while position(io) - p₀ < n
         h = Int(leb128decode(UInt32, io))
-        @infiltrate
         if iseven(h)
             push!(vs, Fill(readfixed(io, 𝒯, N), h >> 1))
         else
@@ -134,3 +142,4 @@ function decodehybrid(::Type{𝒯}, io::IO, N::Integer=1) where {𝒯}
     end
     Vcat(vs...)
 end
+

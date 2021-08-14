@@ -4,12 +4,15 @@
 #TODO: also whatever definition levels need to do
 
 function loadnullable(pl::PageLoader, max_level::Integer=1)
-    io = IOBuffer(view(pl))
+    v = view(pl)
+    io = IOBuffer(v)
     r = decodehybrid(UInt32, io, bytewidth(max_level))
+    i = position(io) + 1
     n = count(!iszero, r)
-    @infiltrate
+    𝒯 = juliabasetype(pl)
     v = if n == nvalues(pl)
-        Arrow.Primitive(juliabasetype(pl), read(io), Arrow.ValidityBitmap(ones(Bool, n)), pl.page.buffer, n,
+        b = reinterpret(𝒯, view(v, i:(i + n*sizeof(𝒯) - 1)))
+        Arrow.Primitive(𝒯, pl.page.buffer.v, Arrow.ValidityBitmap(ones(Bool, n)), b, n,
                         Dict{String,String}())
     else
         error("didn't get here yet")

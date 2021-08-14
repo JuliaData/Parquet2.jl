@@ -1,4 +1,4 @@
-using Parquet2
+using Parquet2, Arrow
 
 using Parquet2: Dataset, SchemaNode, PageIterator, ColumnChunk, Page, PageLoader
 using Parquet2: leb128encode, leb128decode
