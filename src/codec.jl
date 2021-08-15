@@ -128,7 +128,6 @@ function leb128decode(::Type{𝒯}, io::IO) where {𝒯<:Unsigned}
     δ = 0
     while !eof(io)
         b = read(io, UInt8)
-        @infiltrate
         o = o | ((𝒯(0x7f) & b) << δ)
         (0x80 & b) == 0 && break
         δ += 7
@@ -160,10 +159,10 @@ function readfixed(w::AbstractArray{UInt8}, ::Type{𝒯}, N::Integer, i::Integer
     v
 end
 
-#TODO finish!
-function _decode_bitpacked(io::IO, n::Integer)
-    error("some dumbass hasn't implemented this yet")
-end
+decodebitpacked(io::IO, h::Integer, n::Integer, N::Integer) = BitUnpackVector{UInt32}(read(io, h), N, n)
+
+#FIX: the below is basically working but gets wrong vector length and still need to figure out what
+#to do about array return types
 
 """
     decodehybrid(𝒯, io::IO, N=1)
@@ -172,16 +171,17 @@ Decode an array of values of type `𝒯` from the `io` with fixed byte width `N`
 [hybrid encoding](https://github.com/apache/parquet-format/blob/master/Encodings.md#run-length-encoding--bit-packing-hybrid-rle--3)
 scheme.  In particular, this is used for page "definition and repetition levels".
 """
-function decodehybrid(::Type{𝒯}, io::IO, N::Integer=1) where {𝒯}
+function decodehybrid(::Type{𝒯}, io::IO, N::Integer=8) where {𝒯}
     n = Int(read(io, UInt32))
     p₀ = position(io)
-    vs = Fill{𝒯,1,Tuple{Base.OneTo{Int}}}[]
+    #vs = Fill{𝒯,1,Tuple{Base.OneTo{Int}}}[]
+    vs = []
     while position(io) - p₀ < n
         h = Int(leb128decode(UInt32, io))
         if iseven(h)
-            push!(vs, Fill(readfixed(io, 𝒯, N), h >> 1))
+            push!(vs, Fill(readfixed(io, 𝒯, cld(N,8)), h >> 1))
         else
-            push!(vs, _decode_bitpacked(io, h >> 1))
+            push!(vs, decodebitpacked(io, h >> 1, n, N))
         end
     end
     Vcat(vs...)

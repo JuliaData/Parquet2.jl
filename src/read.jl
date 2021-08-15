@@ -20,7 +20,7 @@ end
 function loadnullable(pl::PageLoader, max_level::Integer=1)
     v = view(pl)
     io = IOBuffer(v)
-    r = decodehybrid(UInt32, io, bytewidth(max_level))
+    r = decodehybrid(UInt32, io, bitwidth(max_level))
     i = position(io) + 1
     n = count(!iszero, r)
     𝒯 = juliabasetype(pl)
