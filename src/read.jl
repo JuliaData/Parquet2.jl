@@ -3,6 +3,20 @@
 
 #TODO: also whatever definition levels need to do
 
+function _loadnullable(::Type{𝒯}, w::AbstractVector{𝒯}, r::AbstractVector{<:Integer}) where {𝒯}
+    v = Vector{Union{𝒯,Missing}}(undef, length(r))
+    i = 1
+    for j ∈ 1:length(r)
+        if r[j] > 0
+            v[j] = w[i]
+            i += 1
+        else
+            v[j] = missing
+        end
+    end
+    v
+end
+
 function loadnullable(pl::PageLoader, max_level::Integer=1)
     v = view(pl)
     io = IOBuffer(v)
@@ -10,12 +24,11 @@ function loadnullable(pl::PageLoader, max_level::Integer=1)
     i = position(io) + 1
     n = count(!iszero, r)
     𝒯 = juliabasetype(pl)
+    w = reinterpret(𝒯, view(v, i:(i + n*sizeof(𝒯) - 1)))
     v = if n == nvalues(pl)
-        b = reinterpret(𝒯, view(v, i:(i + n*sizeof(𝒯) - 1)))
-        Arrow.Primitive(𝒯, pl.page.buffer.v, Arrow.ValidityBitmap(ones(Bool, n)), b, n,
-                        Dict{String,String}())
+        w
     else
-        error("didn't get here yet")
+        _loadnullable(𝒯, w, r)
     end
 end
 
