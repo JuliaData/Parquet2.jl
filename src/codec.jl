@@ -76,6 +76,7 @@ function Base.getindex(v::BitUnpackVector{𝒯}, i::Int) where {𝒯}
     x
 end
 
+
 """
     leb128encode(n::Unsigned)
     leb128encode(io::IO, n::Unsigned)
@@ -159,31 +160,21 @@ function readfixed(w::AbstractArray{UInt8}, ::Type{𝒯}, N::Integer, i::Integer
     v
 end
 
-decodebitpacked(io::IO, h::Integer, n::Integer, N::Integer) = BitUnpackVector{UInt32}(read(io, h), N, n)
+decodebitpacked(io::IO, h::Integer, n::Integer, w::Integer) = BitUnpackVector{UInt32}(read(io, h), w, n)
 
-#FIX: the below is basically working but gets wrong vector length and still need to figure out what
-#to do about array return types
-
-"""
-    decodehybrid(𝒯, io::IO, N=1)
-
-Decode an array of values of type `𝒯` from the `io` with fixed byte width `N` according to the Parquet
-[hybrid encoding](https://github.com/apache/parquet-format/blob/master/Encodings.md#run-length-encoding--bit-packing-hybrid-rle--3)
-scheme.  In particular, this is used for page "definition and repetition levels".
-"""
-function decodehybrid(::Type{𝒯}, io::IO, N::Integer=8) where {𝒯}
-    n = Int(read(io, UInt32))
+function decodehybrid(::Type{𝒯}, io::IO, n::Integer, w::Integer=8) where {𝒯}
+    N = Int(read(io, UInt32))
     p₀ = position(io)
-    #vs = Fill{𝒯,1,Tuple{Base.OneTo{Int}}}[]
     vs = []
-    while position(io) - p₀ < n
+    while position(io) - p₀ < N
         h = Int(leb128decode(UInt32, io))
         if iseven(h)
-            push!(vs, Fill(readfixed(io, 𝒯, cld(N,8)), h >> 1))
+            push!(vs, Fill(readfixed(io, 𝒯, cld(w,8)), h >> 1))
         else
-            push!(vs, decodebitpacked(io, h >> 1, n, N))
+            push!(vs, decodebitpacked(io, h >> 1, n, w))
         end
     end
+    # return types seem reasonable, but this still makes me a little nervous...
     Vcat(vs...)
 end
 

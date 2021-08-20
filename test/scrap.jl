@@ -2,7 +2,7 @@ using Parquet2, Arrow
 
 using Parquet2: Dataset, SchemaNode, PageIterator, ColumnChunk, Page, PageLoader
 using Parquet2: leb128encode, leb128decode
-using Parquet2: load, loadnullable
+using Parquet2: loadbits
 using Parquet2: Fetcher, VectorFetcher, FetcherIO
 using Parquet2: BitUnpackVector
 

@@ -342,9 +342,9 @@ function Base.iterate(piter::PageIterator, idx::Integer=firstindex(piter))
     p, b
 end
 
-function pages!(col::ColumnChunk)
+function pages!(col::ColumnChunk; metadata_fetch_size::Integer=1024)
     empty!(col.pages)
-    for p ∈ PageIterator(col)
+    for p ∈ PageIterator(col, metadata_fetch_size)
         push!(col.pages, p)
     end
     col.pages

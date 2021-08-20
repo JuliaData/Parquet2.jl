@@ -1,9 +1,9 @@
 
-#WARN: not supporting all encdoings of levels yet, will have to go back and clean up
-
 #TODO: also whatever definition levels need to do
 
-function _loadnullable(::Type{𝒯}, w::AbstractVector{𝒯}, r::AbstractVector{<:Integer}) where {𝒯}
+const ByteArrayView = SubArray{UInt8,1,Vector{UInt8},Tuple{UnitRange{Int64}},true}
+
+function _loadbitsnullable(::Type{𝒯}, w::AbstractVector{𝒯}, r::AbstractVector{<:Integer}) where {𝒯}
     v = Vector{Union{𝒯,Missing}}(undef, length(r))
     i = 1
     for j ∈ 1:length(r)
@@ -17,27 +17,65 @@ function _loadnullable(::Type{𝒯}, w::AbstractVector{𝒯}, r::AbstractVector{
     v
 end
 
-function loadnullable(pl::PageLoader, max_level::Integer=1)
+function _load_byte_arrays(u::AbstractVector{UInt8}, n::Integer)
+    v = Vector{ByteArrayView}(undef, n)
+    k = 1
+    for i ∈ 1:n
+        ℓ = reinterpret(UInt32, view(u, k:(k+3)))[1]
+        k += 4
+        v[i] = view(u, k:(k + ℓ - 1))
+        k += ℓ
+    end
+    v
+end
+
+#TODO: still need fixed length arrays
+
+function _loadbitsnullable(::Type{<:Array}, u::AbstractVector{UInt8}, r::AbstractVector{<:Integer})
+    v = Vector{Union{Missing,ByteArrayView}}(undef, length(r))
+    k = 1
+    for (i, ρ) ∈ enumerate(r)
+        if ρ == 0
+            push!(v, missing)
+            continue
+        end
+        ℓ = reinterpret(UInt32, view(u, k:(k+3)))[1]
+        k += 4
+        v[i] = view(u, k:(k + ℓ - 1))
+        k += ℓ
+    end
+    v
+end
+
+function _loadbits(pl::PageLoader)
+    v = view(pl)
+    𝒯 = juliabasetype(pl)
+    u = view(v, 1:(length(pl) - 1))
+    isbitstype(𝒯) ? reinterpret(𝒯, u) : _load_byte_arrays(u, nvalues(pl))
+end
+
+function loadbitsnullable(pl::PageLoader, max_level::Integer=1)
     v = view(pl)
     io = IOBuffer(v)
-    r = decodehybrid(UInt32, io, bitwidth(max_level))
+    r = decodehybrid(UInt32, io, nvalues(pl), bitwidth(max_level))
     i = position(io) + 1
     n = count(!iszero, r)
     𝒯 = juliabasetype(pl)
-    w = reinterpret(𝒯, view(v, i:(i + n*sizeof(𝒯) - 1)))
-    v = if n == nvalues(pl)
-        w
+    # note that the page may contain padding, so it's not sufficient to determine length of view
+    if isbitstype(𝒯)
+        ω = reinterpret(𝒯, view(v, i:(i + n*sizeof(𝒯) - 1)))
+        n == nvalues(pl) ? ω : _loadbitsnullable(𝒯, ω, r)
     else
-        _loadnullable(𝒯, w, r)
+        u = view(v, i:(length(pl) - i))
+        _loadbitsnullable(𝒯, u, r)
     end
 end
 
-function load(pl::PageLoader)
+function loadbits(pl::PageLoader)
     mr = maxreplevel(pl)
     md = maxdeflevel(pl)
     if mr > 0
         error("some dumbass didn't implement repetition levels yet")
     end
-    #TODO: need other methods
-    md > 0 ? loadnullable(pl, md) : load(pl)
+    md > 0 ? loadbitsnullable(pl, md) : _loadbits(pl)
 end
