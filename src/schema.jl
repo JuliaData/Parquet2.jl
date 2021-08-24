@@ -47,11 +47,49 @@ juliatype(::ParqEnum{ℐ}) where {ℐ} = ℐ
 struct ParqDate <: ParquetLogicalType end
 juliatype(::ParqDate)::Type{Date} = Date
 
-struct ParqTime <: ParquetLogicalType end
+Dates.Date(pd::ParqDate, x) = Date(1970,1,1) + Day(x)
+
+function _parq_timetype_exponent(t)
+    u = t.unit
+    u′ = if !isnothing(thriftget(u, :MILLIS, nothing))
+        -3
+    elseif !isnothing(thriftget(u, :MICROS, nothing))
+        -6
+    elseif !isnothing(thriftget(u, :NANOS, nothing))
+        -9
+    else
+        nothing
+    end
+end
+
+struct ParqTime <: ParquetLogicalType
+    exponent::Union{Int,Nothing}  # cannot error in cases where this is unknown
+end
 juliatype(::ParqTime)::Type{Time} = Time
 
-struct ParqDateTime <: ParquetLogicalType end
+ParqTime(t::Meta.TimeType) = ParqTime(_parq_timetype_exponent(t))
+
+function Dates.Time(pt::ParqTime, x)
+    𝒯 = if pt.exponent == -3
+        Millisecond
+    elseif pt.exponent == -6
+        Microsecond
+    elseif pt.exponent == -9
+        Nanosecond
+    else
+        throw(ArgumentError("unsupported Time type with exponent $(pt.exponent)"))
+    end
+    Time(0) + 𝒯(x)
+end
+
+struct ParqDateTime <: ParquetLogicalType
+    exponent::Union{Int,Nothing}  # cannot error in cases where this is unknown
+end
 juliatype(::ParqDateTime)::Type{DateTime} = DateTime
+
+ParqDateTime(t::Meta.TimestampType) = ParqDateTime(_parq_timetype_exponent(t))
+
+Dates.DateTime(pdt::ParqDateTime, x) = unix2datetime(fld(x, 10^(-pdt.exponent)))
 
 struct ParqMissingType <: ParquetLogicalType end
 juliatype(::ParqMissingType)::Type{Missing} = Missing
@@ -112,9 +150,9 @@ function parqtype(s::Meta.SchemaElement)
     elseif t isa Meta.DateType
         ParqDate()
     elseif t isa Meta.TimeType
-        ParqTime()
+        ParqTime(t)
     elseif t isa Meta.TimestampType
-        ParqDateTime()
+        ParqDateTime(t)
     elseif t isa Meta.NullType
         ParqMissingType()
     elseif t isa Meta.UUIDType
@@ -155,7 +193,9 @@ function SchemaNode(s::Meta.SchemaElement, children::AbstractDict=AbstractDict{<
     SchemaNode{typeof(t)}(s.name, t, children, fid, hasnulls, isrepeated)
 end
 
-parqtype(s::SchemaNode{𝒯}) where {𝒯} = 𝒯
+parqtype(s::SchemaNode) = s.type
+
+juliatype(s::SchemaNode) = juliatype(parqtype(s))
 
 function SchemaNode(ss::AbstractVector{<:Meta.SchemaElement}, i::Integer=1)
     s = ss[i]
@@ -321,6 +361,7 @@ struct PageIterator{𝒯<:ParquetBitsType,ℱ<:Fetcher}
 end
 
 #TODO: fetch size needs to be a settable option from column and probably dataset
+# (work this out when you do the front-end for the Dataset)
 function PageIterator(col::ColumnChunk{𝒯,ℱ}, n::Integer=1024) where {𝒯,ℱ}
     PageIterator{𝒯,ℱ}(col, n)
 end
@@ -361,7 +402,7 @@ struct PageLoader{𝒯<:ParquetType,𝒮<:ParquetBitsType,
 
     function PageLoader(r::SchemaNode{𝒯}, col::ColumnChunk{𝒮}, p::Page{ℰ,ℋ}) where {𝒯,𝒮,ℰ,ℋ}
         n = r[col.schema_path]
-        new{parqtype(n),𝒮,ℰ,ℋ}(r, n, col, p)
+        new{typeof(parqtype(n)),𝒮,ℰ,ℋ}(r, n, col, p)
     end
 end
 
@@ -377,7 +418,11 @@ Base.view(pl::PageLoader) = view(pl.page)
 maxreplevel(pl::PageLoader) = maxreplevel(pl.schema, pl.column)
 maxdeflevel(pl::PageLoader) = maxdeflevel(pl.schema, pl.column)
 
+parqtype(pl::PageLoader) = parqtype(pl.node)
+
 juliabasetype(pl::PageLoader) = juliabasetype(pl.column)
+
+juliatype(pl::PageLoader) = juliatype(pl.node)
 
 nvalues(pl::PageLoader) = nvalues(pl.page)
 

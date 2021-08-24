@@ -79,3 +79,16 @@ function loadbits(pl::PageLoader)
     end
     md > 0 ? loadbitsnullable(pl, md) : _loadbits(pl)
 end
+
+convertvalue(::ParquetType, ::Missing) = missing
+convertvalue(pt::ParquetType, x) where {𝒯} = convert(juliatype(pt), x)
+convertvalue(::ParqString, x::AbstractVector{UInt8}) = String(x)
+convertvalue(::ParqString, x::Vector{UInt8}) = String(copy(x))
+convertvalue(pt::ParqDateTime, x) = DateTime(pt, x)
+convertvalue(pt::ParqDate, x) = Date(pt, x)
+convertvalue(pt::ParqTime, x) = Time(pt, x)
+
+#TODO: obviously need a lot more here...
+
+load(pl::PageLoader) = BroadcastArray(x -> convertvalue(parqtype(pl), x), loadbits(pl))
+
