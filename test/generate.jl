@@ -20,7 +20,7 @@ end
 
 function savetest(fname="test1.parq", df=maketest())
     isfile(fname) && rm(fname)
-    fastparquet.write(fname, df, times="int64")
+    fastparquet.write(fname, df, times="int96", has_nulls=["ints_missings"])
 end
 
 loadtestfile(fname="test1.parq") = getfield(read_parquet(fname), :parfile)

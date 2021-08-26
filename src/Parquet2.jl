@@ -1,6 +1,6 @@
 module Parquet2
 
-using Thrift, Tables, ShowCases, Dates, UUIDs, StaticArrays, AbstractTrees, Arrow
+using Thrift, Tables, ShowCases, Dates, UUIDs, StaticArrays, AbstractTrees, Arrow, BitIntegers
 using DiskArrays, FillArrays, LazyArrays, OrderedCollections
 using Mmap
 

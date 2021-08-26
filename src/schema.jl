@@ -1,4 +1,7 @@
 
+BitIntegers.@define_integers 96
+
+
 # TODO: obviously these are not nearly done
 
 abstract type ParquetType end
@@ -19,7 +22,7 @@ struct ParqInt64 <: ParquetBitsType end
 juliatype(::ParqInt64)::Type{Int64} = Int64
 
 struct ParqInt96 <: ParquetBitsType end
-juliatype(::ParqInt96) = error("some dumbass probably didn't implement this yet")
+juliatype(::ParqInt96) = UInt96
 
 struct ParqFloat32 <: ParquetBitsType end
 juliatype(::ParqFloat32)::Type{Float32} = Float32
@@ -90,6 +93,7 @@ juliatype(::ParqDateTime)::Type{DateTime} = DateTime
 ParqDateTime(t::Meta.TimestampType) = ParqDateTime(_parq_timetype_exponent(t))
 
 Dates.DateTime(pdt::ParqDateTime, x) = unix2datetime(fld(x, 10^(-pdt.exponent)))
+Dates.DateTime(pdt::ParqDateTime, x::UInt96) = DateTime(pdt, Int128(x))
 
 struct ParqMissingType <: ParquetLogicalType end
 juliatype(::ParqMissingType)::Type{Missing} = Missing

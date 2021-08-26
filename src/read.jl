@@ -50,8 +50,13 @@ end
 function _loadbits(pl::PageLoader)
     v = view(pl)
     𝒯 = juliabasetype(pl)
-    u = view(v, 1:(length(pl) - 1))
-    isbitstype(𝒯) ? reinterpret(𝒯, u) : _load_byte_arrays(u, nvalues(pl))
+    n = nvalues(pl)
+    if isbitstype(𝒯)
+        reinterpret(𝒯, view(v, 1:(n*sizeof(𝒯))))
+    else
+        u = view(v, 1:(length(pl) - 1))
+        _load_byte_arrays(u, n)
+    end
 end
 
 function loadbitsnullable(pl::PageLoader, max_level::Integer=1)
