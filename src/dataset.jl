@@ -11,11 +11,13 @@ struct Dataset{ℱ<:Fetcher}
 end
 
 #TODO: this is of course very temporary
-function Dataset(fname::AbstractString)
+function Dataset(fname::AbstractString;
+                 support_legacy::Bool=true,
+                )
     f = VectorFetcher(Mmap.mmap(fname))
     isparquet(f) || error("invalid parquet Dataset $fname")
     m = readmeta(f)
-    sch = SchemaNode(m.schema)
+    sch = SchemaNode(m.schema; support_legacy)
     rgs = RowGroup.(m.row_groups, (f,))
     Dataset{typeof(f)}(fname, f, Dict{String,VectorFetcher}(), m, sch, 0, rgs, Dict{String,String}())
 end

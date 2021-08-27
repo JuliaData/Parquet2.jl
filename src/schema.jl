@@ -2,6 +2,24 @@
 BitIntegers.@define_integers 96
 
 
+"""
+    decompose(x::UInt96)
+
+Decompose the `UInt96` into a `UInt64` (the first 8 bytes) and a
+`UInt32` (the last 4 bytes).  This is needed because of the way
+the legacy 96-bit timestamps are stored.
+"""
+function decompose(x::UInt96)
+    r = Ref(x)
+    GC.@preserve r begin
+        ϖ = pointer_from_objref(r)
+        a = unsafe_load(convert(Ptr{UInt64}, ϖ))
+        b = unsafe_load(convert(Ptr{UInt32}, ϖ), 9)
+    end
+    a, b
+end
+
+
 # TODO: obviously these are not nearly done
 
 abstract type ParquetType end
@@ -93,7 +111,13 @@ juliatype(::ParqDateTime)::Type{DateTime} = DateTime
 ParqDateTime(t::Meta.TimestampType) = ParqDateTime(_parq_timetype_exponent(t))
 
 Dates.DateTime(pdt::ParqDateTime, x) = unix2datetime(fld(x, 10^(-pdt.exponent)))
-Dates.DateTime(pdt::ParqDateTime, x::UInt96) = DateTime(pdt, Int128(x))
+
+function Dates.DateTime(pdt::ParqDateTime, x::UInt96)
+    a, b = decompose(x)
+    d = Date(1970,1,1) + Day(b)
+    t = Time(0) + Nanosecond(a)
+    DateTime(d, t)
+end
 
 struct ParqMissingType <: ParquetLogicalType end
 juliatype(::ParqMissingType)::Type{Missing} = Missing
@@ -146,7 +170,11 @@ function _legacy_parqtype(s::Meta.SchemaElement)
     end
 end
 
-function parqtype(s::Meta.SchemaElement)
+function parqtype(s::Meta.SchemaElement;
+                  support_legacy::Bool=true)
+    if support_legacy && thriftget(s, :_type, -1) == 3
+        return ParqDateTime(nothing)
+    end
     hasproperty(s, :logicalType) || return _legacy_parqtype(s)
     t = _thrift_extract_from_union(s.logicalType)
     if t isa Meta.StringType
@@ -188,12 +216,13 @@ function Base.getindex(s::SchemaNode, p::AbstractVector{<:AbstractString})
     n
 end
 
-function SchemaNode(s::Meta.SchemaElement, children::AbstractDict=AbstractDict{<:AbstractString,<:SchemaNode})
+function SchemaNode(s::Meta.SchemaElement, children::AbstractDict=AbstractDict{<:AbstractString,<:SchemaNode};
+                    support_legacy::Bool=true)
     fid = thriftget(s, :field_id, nothing)
     rtype = thriftgetenum(Meta.FieldRepetitionType, s, :repetition_type, :required)
     hasnulls = rtype ≠ :required
     isrepeated = rtype == :repeated
-    t = parqtype(s)
+    t = parqtype(s; support_legacy)
     SchemaNode{typeof(t)}(s.name, t, children, fid, hasnulls, isrepeated)
 end
 
@@ -201,10 +230,12 @@ parqtype(s::SchemaNode) = s.type
 
 juliatype(s::SchemaNode) = juliatype(parqtype(s))
 
-function SchemaNode(ss::AbstractVector{<:Meta.SchemaElement}, i::Integer=1)
+function SchemaNode(ss::AbstractVector{<:Meta.SchemaElement}, i::Integer=1;
+                    support_legacy::Bool=true)
     s = ss[i]
     cidx = hasproperty(s, :num_children) ? [i+j for j ∈ 1:s.num_children] : []
-    SchemaNode(s, OrderedDict(ss[j].name=>SchemaNode(ss, j) for j ∈ cidx))
+    SchemaNode(s, OrderedDict(ss[j].name=>SchemaNode(ss, j; support_legacy) for j ∈ cidx);
+               support_legacy)
 end
 
 """
