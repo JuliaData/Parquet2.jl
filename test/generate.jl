@@ -5,6 +5,8 @@ const pynone = pybuiltin("None")
 const fastparquet = pyimport("fastparquet")
 const pandas = pyimport("pandas")
 
+#TODO: next try some more of these columns with nulls as handling nulls is by far the messiest thing
+
 
 function maketest()
     df = pandas.DataFrame(Dict("floats"=>collect(range(0.0, 1.0, length=100)),

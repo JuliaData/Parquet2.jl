@@ -39,12 +39,17 @@ end
 
 Base.length(f::VectorFetcher) = length(f.v)
 
+"""
+    fetch(f::Fetcher, ab)
+
+Fetch the byte range `ab`.  This always copies.  To avoid copying, use `PageBuffer` which is non-copying
+when possible.
+"""
 fetch(f::VectorFetcher, ab::AbstractUnitRange) = f.v[ab]
 
 PageBuffer(f::VectorFetcher, a::Integer, b::Integer) = PageBuffer(f.v, a, b)
 
-#TODO: need to implement non-copying version where appropriate
-
+# TODO: the below is missing methods
 """
     FetcherIO <: IO
 

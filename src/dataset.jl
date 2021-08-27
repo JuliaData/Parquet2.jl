@@ -17,9 +17,9 @@ function Dataset(fname::AbstractString;
     f = VectorFetcher(Mmap.mmap(fname))
     isparquet(f) || error("invalid parquet Dataset $fname")
     m = readmeta(f)
-    sch = SchemaNode(m.schema; support_legacy)
-    rgs = RowGroup.(m.row_groups, (f,))
-    Dataset{typeof(f)}(fname, f, Dict{String,VectorFetcher}(), m, sch, 0, rgs, Dict{String,String}())
+    r = SchemaNode(m.schema; support_legacy)
+    rgs = RowGroup.((r,), m.row_groups, (f,))
+    Dataset{typeof(f)}(fname, f, Dict{String,VectorFetcher}(), m, r, 0, rgs, Dict{String,String}())
 end
 
 #TEMP: this is temporary but the default was pissing me off
@@ -36,8 +36,6 @@ function readmetalength(f::Fetcher)
     only(reinterpret(Int32, f[j:(j+3)]))
 end
 readmetalength(ds::Dataset) = readmetalength(ds.main_fetcher)
-
-#TODO: ok, now how the hell are we going to handle reading thrift??
 
 function readmeta(f::Fetcher)
     ℓ = readmetalength(f)

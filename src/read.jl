@@ -29,8 +29,6 @@ function _load_byte_arrays(u::AbstractVector{UInt8}, n::Integer)
     v
 end
 
-#TODO: still need fixed length arrays
-
 function _loadbitsnullable(::Type{<:Array}, u::AbstractVector{UInt8}, r::AbstractVector{<:Integer})
     v = Vector{Union{Missing,ByteArrayView}}(undef, length(r))
     k = 1
@@ -92,6 +90,8 @@ convertvalue(::ParqString, x::Vector{UInt8}) = String(copy(x))
 convertvalue(pt::ParqDateTime, x) = DateTime(pt, x)
 convertvalue(pt::ParqDate, x) = Date(pt, x)
 convertvalue(pt::ParqTime, x) = Time(pt, x)
+# fixed-length strings will have trailing 0x00 bytes that should be omitted
+convertvalue(pt::ParqString, x::SVector{N,UInt8}) where {N} = rstrip(String(x), Char(0x00))
 
 #TODO: obviously need a lot more here...
 

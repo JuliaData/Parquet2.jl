@@ -54,6 +54,8 @@ juliatype(::ParqByteArray)::Type{Vector{UInt8}} = Vector{UInt8}
 struct ParqFixedByteArray{N} <: ParquetBitsType end
 juliatype(::ParqFixedByteArray{N}) where {N} = SVector{N,UInt8}
 
+valuesize(::ParqFixedByteArray{N}) where {N} = N
+
 abstract type ParquetLogicalType <: ParquetType end
 
 struct ParqString <: ParquetLogicalType end
@@ -134,9 +136,10 @@ end
 
 function parqbasetype(s::Meta.SchemaElement)
     hasproperty(s, :_type) || return ParqNoType()
-    parqbasetype(s._type)
+    parqbasetype(s._type, thriftget(s, :type_length, 0))
 end
-function parqbasetype(t::Integer)
+parqbasetype(t::Integer, pt::ParquetType) = parqbasetype(t, valuesize(pt))
+function parqbasetype(t::Integer, ℓ::Integer=0)
     if t == 0
         ParqBool()
     elseif t == 1
@@ -152,7 +155,8 @@ function parqbasetype(t::Integer)
     elseif t == 6
         ParqByteArray()
     elseif t == 7
-        ParqFixedByteArray{s.type_length}()
+        @infiltrate
+        ParqFixedByteArray{ℓ}()
     else
         error("schema has invalid bits type $t, this may indicate a corrupt schema")
     end
@@ -199,6 +203,7 @@ struct SchemaNode{𝒯<:ParquetType}
     type::𝒯
     children::OrderedDict{String,SchemaNode}
     field_id::Union{Nothing,Int}
+    elsize::Int  # really shouldn't be here, but the format absolutely *insists*.  dumb.
     hasnulls::Bool
     isrepeated::Bool
 end
@@ -220,10 +225,11 @@ function SchemaNode(s::Meta.SchemaElement, children::AbstractDict=AbstractDict{<
                     support_legacy::Bool=true)
     fid = thriftget(s, :field_id, nothing)
     rtype = thriftgetenum(Meta.FieldRepetitionType, s, :repetition_type, :required)
+    elsize = thriftget(s, :type_length, 0)
     hasnulls = rtype ≠ :required
     isrepeated = rtype == :repeated
     t = parqtype(s; support_legacy)
-    SchemaNode{typeof(t)}(s.name, t, children, fid, hasnulls, isrepeated)
+    SchemaNode{typeof(t)}(s.name, t, children, fid, elsize, hasnulls, isrepeated)
 end
 
 parqtype(s::SchemaNode) = s.type
@@ -381,11 +387,13 @@ function initial_page_offset(c::Meta.ColumnChunk)
     o
 end
 
-function ColumnChunk(c::Meta.ColumnChunk, f::Fetcher)
+function ColumnChunk(r::SchemaNode, c::Meta.ColumnChunk, f::Fetcher)
     m = c.meta_data
-    t = parqbasetype(m._type)
+    schp = m.path_in_schema
+    r = r[schp]
+    t = parqbasetype(m._type, r.elsize)
     meta = hasproperty(m, :key_value_metadata) ? Dict(m.key_value_metadata) : Dict{String,String}()
-    ColumnChunk{typeof(t),typeof(f)}(t, thriftget(c, :file_path, ""), initial_page_offset(c)+1, m.path_in_schema,
+    ColumnChunk{typeof(t),typeof(f)}(t, thriftget(c, :file_path, ""), initial_page_offset(c)+1, schp,
                                      m.num_values, m.total_uncompressed_size, m.total_compressed_size,
                                      meta, m.data_page_offset, Page[], f)
 end
@@ -397,7 +405,7 @@ end
 
 #TODO: fetch size needs to be a settable option from column and probably dataset
 # (work this out when you do the front-end for the Dataset)
-function PageIterator(col::ColumnChunk{𝒯,ℱ}, n::Integer=1024) where {𝒯,ℱ}
+function PageIterator(col::ColumnChunk{𝒯,ℱ}, n::Integer=2048) where {𝒯,ℱ}
     PageIterator{𝒯,ℱ}(col, n)
 end
 
@@ -418,7 +426,7 @@ function Base.iterate(piter::PageIterator, idx::Integer=firstindex(piter))
     p, b
 end
 
-function pages!(col::ColumnChunk; metadata_fetch_size::Integer=1024)
+function pages!(col::ColumnChunk; metadata_fetch_size::Integer=2048)
     empty!(col.pages)
     for p ∈ PageIterator(col, metadata_fetch_size)
         push!(col.pages, p)
@@ -471,9 +479,9 @@ struct RowGroup{ℱ<:Fetcher}
     fetcher::ℱ
 end
 
-function RowGroup(rg::Meta.RowGroup, f::Fetcher)
+function RowGroup(r::SchemaNode, rg::Meta.RowGroup, f::Fetcher)
     idx = hasproperty(rg, :file_offset) ? rg.file_offset+1 : nothing
-    cols = ColumnChunk[ColumnChunk(c, f) for c ∈ rg.columns]
+    cols = ColumnChunk[ColumnChunk(r, c, f) for c ∈ rg.columns]
     RowGroup(cols, rg.total_byte_size, rg.num_rows,
              idx, thriftget(rg, :total_compressed_size, nothing),
              thriftget(rg, :ordinal, nothing), f)
