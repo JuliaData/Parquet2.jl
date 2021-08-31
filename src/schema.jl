@@ -155,7 +155,6 @@ function parqbasetype(t::Integer, ℓ::Integer=0)
     elseif t == 6
         ParqByteArray()
     elseif t == 7
-        @infiltrate
         ParqFixedByteArray{ℓ}()
     else
         error("schema has invalid bits type $t, this may indicate a corrupt schema")
@@ -351,6 +350,8 @@ struct ColumnChunk{𝒯<:ParquetBitsType,ℱ<:Fetcher}
     metadata::Dict{String,String}
     page_offset::Int
     pages::Vector{Page}
+    compressor::Function
+    decompressor::Function
     fetcher::ℱ
 end
 
@@ -393,9 +394,11 @@ function ColumnChunk(r::SchemaNode, c::Meta.ColumnChunk, f::Fetcher)
     r = r[schp]
     t = parqbasetype(m._type, r.elsize)
     meta = hasproperty(m, :key_value_metadata) ? Dict(m.key_value_metadata) : Dict{String,String}()
+    cmp = getcompressor(m.codec)
+    dcmp = getdecompressor(m.codec)
     ColumnChunk{typeof(t),typeof(f)}(t, thriftget(c, :file_path, ""), initial_page_offset(c)+1, schp,
                                      m.num_values, m.total_uncompressed_size, m.total_compressed_size,
-                                     meta, m.data_page_offset, Page[], f)
+                                     meta, m.data_page_offset, Page[], cmp, dcmp, f)
 end
 
 struct PageIterator{𝒯<:ParquetBitsType,ℱ<:Fetcher}
@@ -457,6 +460,8 @@ Base.lastindex(pl::PageLoader) = lastindex(pl.page)
 Base.length(pl::PageLoader) = length(pl.page)
 
 Base.view(pl::PageLoader) = view(pl.page)
+
+decompressedview(pl::PageLoader) = pl.column.decompressor(view(pl))
 
 maxreplevel(pl::PageLoader) = maxreplevel(pl.schema, pl.column)
 maxdeflevel(pl::PageLoader) = maxdeflevel(pl.schema, pl.column)

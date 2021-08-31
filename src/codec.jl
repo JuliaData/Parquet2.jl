@@ -65,7 +65,7 @@ function Base.getindex(v::BitUnpackVector{𝒯}, i::Int) where {𝒯}
     end
     for (j, α) ∈ enumerate(a₀:a₁)
         m, δ = if α == a₀
-            bitmask(UInt8, b₀, 8), b₀-1 
+            bitmask(UInt8, b₀, 8), b₀-1
         elseif α == a₁
             bitmask(UInt8, 1, b₁), b₁
         else

@@ -45,8 +45,9 @@ function _loadbitsnullable(::Type{<:Array}, u::AbstractVector{UInt8}, r::Abstrac
     v
 end
 
-function _loadbits(pl::PageLoader)
-    v = view(pl)
+function _loadbits(pl::PageLoader,
+                   v::AbstractVector{UInt8}=decompressedview(pl),
+                  )
     𝒯 = juliabasetype(pl)
     n = nvalues(pl)
     if isbitstype(𝒯)
@@ -57,8 +58,9 @@ function _loadbits(pl::PageLoader)
     end
 end
 
-function loadbitsnullable(pl::PageLoader, max_level::Integer=1)
-    v = view(pl)
+function loadbitsnullable(pl::PageLoader, max_level::Integer=1,
+                          v::AbstractVector{UInt8}=decompressedview(pl),
+                         )
     io = IOBuffer(v)
     r = decodehybrid(UInt32, io, nvalues(pl), bitwidth(max_level))
     i = position(io) + 1

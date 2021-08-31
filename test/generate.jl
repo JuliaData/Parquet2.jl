@@ -1,4 +1,4 @@
-using PyCall, Parquet, Dates, DataFrames, Random, BenchmarkTools
+using PyCall, Parquet, Dates, DataFrames, Random, BenchmarkTools, OrderedCollections
 
 
 const pynone = pybuiltin("None")
@@ -9,21 +9,22 @@ const pandas = pyimport("pandas")
 
 
 function maketest()
-    df = pandas.DataFrame(Dict("floats"=>collect(range(0.0, 1.0, length=100)),
-                               "ints"=>collect(1:100),
-                               "ints_missings"=>[1; nothing; 3:100],
-                               "strings"=>["what up" for i ∈ 1:100],
-                               "timestamp"=>DateTime(1970,1,1) .+ Minute.(1:100),
-                              )
+    df = pandas.DataFrame(OrderedDict("floats"=>collect(range(0.0, 1.0, length=100)),
+                                      "ints"=>collect(1:100),
+                                      "ints_missings"=>[1; nothing; 3:100],
+                                      "strings"=>["what up" for i ∈ 1:100],
+                                      "timestamp"=>DateTime(1970,1,1) .+ Minute.(1:100),
+                                     )
                          )
-    #set!(df.ints, 0, pynone)
     df
 end
 
 function savetest(fname="test1.parq", df=maketest())
     isfile(fname) && rm(fname)
     fastparquet.write(fname, df, times="int96", has_nulls=["ints_missings"],
-                      fixed_text=Dict("strings"=>10))
+                      fixed_text=Dict("strings"=>10),
+                      compression=Dict("floats"=>Dict("type"=>"snappy")),
+                     )
 end
 
 loadtestfile(fname="test1.parq") = getfield(read_parquet(fname), :parfile)

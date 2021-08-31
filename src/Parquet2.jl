@@ -1,10 +1,12 @@
 module Parquet2
 
-using Thrift, Tables, ShowCases, Dates, UUIDs, StaticArrays, AbstractTrees, Arrow, BitIntegers
+#TODO: will have to go through and remove all unnecessary dependencies
+using Thrift, Tables, ShowCases, Dates, UUIDs, StaticArrays, AbstractTrees, Arrow, BitIntegers, Snappy
 using DiskArrays, FillArrays, LazyArrays, OrderedCollections
+#compression codecs
+using Snappy
 using Mmap
 
-# TODO: remove!
 using Debugger, Infiltrator
 
 
@@ -15,6 +17,7 @@ const FOOTER_LENGTH = 4
 include("Metadata/Metadata.jl")
 import .Metadata; const Meta = Metadata
 include("fetcher.jl")
+include("compression.jl")
 include("schema.jl")
 include("dataset.jl")
 include("codec.jl")
