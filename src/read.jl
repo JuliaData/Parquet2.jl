@@ -53,7 +53,7 @@ function _loadbits(pl::PageLoader,
     if isbitstype(𝒯)
         reinterpret(𝒯, view(v, 1:(n*sizeof(𝒯))))
     else
-        u = view(v, 1:(length(pl) - 1))
+        u = view(v, 1:length(pl))
         _load_byte_arrays(u, n)
     end
 end
@@ -71,7 +71,7 @@ function loadbitsnullable(pl::PageLoader, max_level::Integer=1,
         ω = reinterpret(𝒯, view(v, i:(i + n*sizeof(𝒯) - 1)))
         n == nvalues(pl) ? ω : _loadbitsnullable(𝒯, ω, r)
     else
-        u = view(v, i:(length(pl) - i))
+        u = view(v, i:length(pl))
         _loadbitsnullable(𝒯, u, r)
     end
 end
@@ -82,9 +82,17 @@ function loadbits(pl::PageLoader)
     if mr > 0
         error("some dumbass didn't implement repetition levels yet")
     end
-    md > 0 ? loadbitsnullable(pl, md) : _loadbits(pl)
+    @infiltrate
+    if pl.page.header isa DictionaryPageHeader
+        _loadbits(pl)
+    elseif md > 0
+        loadbitsnullable(pl, md)
+    else
+        _loadbits(pl)
+    end
 end
 
+#TODO: obviously not done with these yet...
 convertvalue(::ParquetType, ::Missing) = missing
 convertvalue(pt::ParquetType, x) where {𝒯} = convert(juliatype(pt), x)
 convertvalue(::ParqString, x::AbstractVector{UInt8}) = String(x)
@@ -95,7 +103,6 @@ convertvalue(pt::ParqTime, x) = Time(pt, x)
 # fixed-length strings will have trailing 0x00 bytes that should be omitted
 convertvalue(pt::ParqString, x::SVector{N,UInt8}) where {N} = rstrip(String(x), Char(0x00))
 
-#TODO: obviously need a lot more here...
 
 load(pl::PageLoader) = BroadcastArray(x -> convertvalue(parqtype(pl), x), loadbits(pl))
 

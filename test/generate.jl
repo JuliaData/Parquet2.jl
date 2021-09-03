@@ -1,4 +1,5 @@
-using PyCall, Parquet, Dates, DataFrames, Random, BenchmarkTools, OrderedCollections
+using PyCall, Dates, DataFrames, Random, BenchmarkTools, OrderedCollections
+import Parquet  # has some annoying exports like ncols
 
 
 const pynone = pybuiltin("None")
@@ -27,11 +28,14 @@ function savetest(fname="test1.parq", df=maketest())
                      )
 end
 
-loadtestfile(fname="test1.parq") = getfield(read_parquet(fname), :parfile)
+testparqsdir() = joinpath(ENV["HOME"],"src","fastparquet","test-data")
 
-function testfile(fname="test1.parq", df=maketest())
-    isfile(fname) && rm(fname)
-    savetest(fname, df)
-    loadtestfile(fname)
+testparq(name::AbstractString) = joinpath(testparqsdir(),name)
+
+legacytestload(name) = Parquet.read_parquet(testparq(name))
+
+function pythontestload(name)
+    pq = fastparquet.ParquetFile(testparq(name))
+    df = pq.to_pandas()
 end
 

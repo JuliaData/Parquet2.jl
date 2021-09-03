@@ -302,11 +302,13 @@ function pageheader(h::Meta.PageHeader)
     if t == 0
         DataPageHeader(h.data_page_header)
     elseif t == 1
-        DictionaryPageHeader(h.dictionary_page_header)
+        IndexPageHeader(h.index_page_header)
     elseif t == 2
+        DictionaryPageHeader(h.dictionary_page_header)
+    elseif t == 3
         DataPageHeader(h.data_page_header_v2)
     else
-        error("some dumbass didn't finish implementing the page headers")
+        error("unknown page type $t")
     end
 end
 
@@ -332,7 +334,7 @@ nvalues(p::Page) = p.header.n
 function Page(h::Meta.PageHeader, buf::PageBuffer)
     η = pageheader(h)
     Page{η.encoding,typeof(η)}(η, h.uncompressed_page_size, h.compressed_page_size,
-                                           thriftget(h, :crc, nothing), buf)
+                               thriftget(h, :crc, nothing), buf)
 end
 
 Base.view(p::Page) = view(p.buffer)
@@ -426,7 +428,7 @@ function Base.iterate(piter::PageIterator, idx::Integer=firstindex(piter))
     a = idx + δ
     b = a + pagelength(ph) - 1
     p = Page(ph, PageBuffer(piter.col.fetcher, a, b))
-    p, b
+    p, b+1
 end
 
 function pages!(col::ColumnChunk; metadata_fetch_size::Integer=2048)
@@ -491,3 +493,5 @@ function RowGroup(r::SchemaNode, rg::Meta.RowGroup, f::Fetcher)
              idx, thriftget(rg, :total_compressed_size, nothing),
              thriftget(rg, :ordinal, nothing), f)
 end
+
+ColumnChunk(rg::RowGroup, n::Integer) = rg.columns[n]

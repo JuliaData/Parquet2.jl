@@ -75,6 +75,7 @@ mutable struct FetcherIO{ℱ<:Fetcher} <: IO
 end
 
 function FetcherIO(f::Fetcher, r::AbstractUnitRange, n::Integer=length(r))
+    r = first(r):min(length(f), last(r))
     FetcherIO{typeof(f)}(f, r, n, IOBuffer(fetch(f, r), read=true, write=true))
 end
 

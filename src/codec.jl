@@ -1,6 +1,4 @@
 
-#TODO: this is all ignoring compression for now
-
 """
     bitmask(𝒯, α, β)
     bitmask(𝒯, β)
@@ -136,7 +134,6 @@ function leb128decode(::Type{𝒯}, io::IO) where {𝒯<:Unsigned}
     o
 end
 
-#TODO: I don't think this is general enough to read all RLE encoded stuff
 """
     readfixed(io, 𝒯, N, v=zero(𝒯))
     readfixed(w::AbstractVector{UInt8}, 𝒯, N, i=1, v=zero(𝒯))

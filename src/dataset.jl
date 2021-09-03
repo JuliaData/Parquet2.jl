@@ -25,7 +25,7 @@ end
 #TEMP: this is temporary but the default was pissing me off
 Base.show(io::IO, f::Dataset) = print(io, "Parquet2.Dataset($(length(f)))")
 
-Base.length(f::Dataset) = length(f.data_main)
+Base.length(ds::Dataset) = length(ds.main_fetcher)
 
 _min_parquet_size() = 2*length(MAGIC) + FOOTER_LENGTH
 
@@ -45,4 +45,31 @@ function readmeta(f::Fetcher)
     @debug("read parquet Dataset metadata")
     m
 end
+
+#TODO: the below is a (probably temporary) first shot at an API for Dataset
+
+ncols(ds::Dataset) = length(children(ds.schema))
+
+column_schema_nodes(ds::Dataset) = children(ds.schema)
+
+Base.names(ds::Dataset) = [n.name for n ∈ column_schema_nodes(ds)]
+
+SchemaNode(ds::Dataset, n::Integer) = column_schema_nodes(ds)[n]
+SchemaNode(ds::Dataset, name::AbstractString) = ds.schema[[name]]
+
+parqtype(ds::Dataset, n::Union{Integer,AbstractString}) = parqtype(SchemaNode(ds, n))
+
+juliatype(ds::Dataset, n::Union{Integer,AbstractString}) = juliatype(SchemaNode(ds, n))
+
+coltypes(ds::Dataset) = [juliatype(n) for n ∈ column_schema_nodes(ds)]
+
+rowgroups(ds::Dataset) = ds.row_groups
+
+nrowgroups(ds::Dataset) = length(ds.row_groups)
+
+RowGroup(ds::Dataset, n::Integer) = rowgroups(ds)[n]
+
+ColumnChunk(ds::Dataset, r::Integer, c::Integer) = ColumnChunk(RowGroup(ds, r), c)
+
+PageLoader(ds::Dataset, r::Integer, c::Integer, p::Integer=1) = PageLoader(ds.schema, ColumnChunk(ds, r, c), p)
 
