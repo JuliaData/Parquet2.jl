@@ -312,6 +312,9 @@ function pageheader(h::Meta.PageHeader)
     end
 end
 
+encoding(h::PageHeader) = h.encoding
+
+
 struct Page{ℰ,ℋ<:PageHeader}
     header::ℋ
     ℓ::Int
@@ -330,6 +333,8 @@ Base.firstindex(p::Page) = firstindex(p)
 Base.lastindex(p::Page) = lastindex(p)
 
 nvalues(p::Page) = p.header.n
+
+encoding(p::Page) = encoding(p.header)
 
 function Page(h::Meta.PageHeader, buf::PageBuffer)
     η = pageheader(h)
@@ -350,7 +355,9 @@ struct ColumnChunk{𝒯<:ParquetBitsType,ℱ<:Fetcher}
     ℓ::Int  # size in bytes
     compressed_ℓ::Int
     metadata::Dict{String,String}
-    page_offset::Int
+    data_page_offset::Int
+    index_page_offset::Union{Int,Nothing}
+    dict_page_offset::Union{Int,Nothing}
     pages::Vector{Page}
     compressor::Function
     decompressor::Function
@@ -376,6 +383,8 @@ nvalues(col::ColumnChunk) = col.n
 
 iscompressed(col::ColumnChunk) = col.ℓ ≠ col.compressed_ℓ
 
+isdictencoded(col::ColumnChunk)  = any(p -> p.header isa DictionaryPageHeader, pages(col))
+
 # this only works from the root node for now
 SchemaNode(r::SchemaNode, col::ColumnChunk) = r[col.schema_path]
 
@@ -400,7 +409,10 @@ function ColumnChunk(r::SchemaNode, c::Meta.ColumnChunk, f::Fetcher)
     dcmp = getdecompressor(m.codec)
     ColumnChunk{typeof(t),typeof(f)}(t, thriftget(c, :file_path, ""), initial_page_offset(c)+1, schp,
                                      m.num_values, m.total_uncompressed_size, m.total_compressed_size,
-                                     meta, m.data_page_offset, Page[], cmp, dcmp, f)
+                                     meta, m.data_page_offset,
+                                     thriftget(m, :index_page_offset, nothing),
+                                     thriftget(m, :dict_page_offset, nothing),
+                                     Page[], cmp, dcmp, f)
 end
 
 struct PageIterator{𝒯<:ParquetBitsType,ℱ<:Fetcher}
@@ -454,7 +466,7 @@ struct PageLoader{𝒯<:ParquetType,𝒮<:ParquetBitsType,
     end
 end
 
-PageLoader(r::SchemaNode, col::ColumnChunk, i::Integer=1)  = PageLoader(r, col, pages(col)[1])
+PageLoader(r::SchemaNode, col::ColumnChunk, i::Integer=1)  = PageLoader(r, col, pages(col)[i])
 
 Base.firstindex(pl::PageLoader) = startindex(pl.page)
 Base.lastindex(pl::PageLoader) = lastindex(pl.page)
@@ -475,6 +487,12 @@ juliabasetype(pl::PageLoader) = juliabasetype(pl.column)
 juliatype(pl::PageLoader) = juliatype(pl.node)
 
 nvalues(pl::PageLoader) = nvalues(pl.page)
+
+encoding(pl::PageLoader) = encoding(pl.page)
+
+isdictencoded(pl::PageLoader) = encoding(pl) ∈ (:plain_dictionary, :rle_dictionary)
+
+#TODO: dictionary encoded columns
 
 struct RowGroup{ℱ<:Fetcher}
     columns::Vector{ColumnChunk}

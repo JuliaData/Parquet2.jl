@@ -159,11 +159,12 @@ end
 
 decodebitpacked(io::IO, h::Integer, n::Integer, w::Integer) = BitUnpackVector{UInt32}(read(io, h), w, n)
 
-function decodehybrid(::Type{𝒯}, io::IO, n::Integer, w::Integer=8) where {𝒯}
-    N = Int(read(io, UInt32))
+function decodehybrid(::Type{𝒯}, io::IO, n::Integer, w::Integer=8;
+                      nbytes::Integer=Int(read(io, UInt32)),
+                     ) where {𝒯}
     p₀ = position(io)
     vs = []
-    while position(io) - p₀ < N
+    while position(io) - p₀ < nbytes
         h = Int(leb128decode(UInt32, io))
         if iseven(h)
             push!(vs, Fill(readfixed(io, 𝒯, cld(w,8)), h >> 1))

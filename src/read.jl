@@ -45,10 +45,9 @@ function _loadbitsnullable(::Type{<:Array}, u::AbstractVector{UInt8}, r::Abstrac
     v
 end
 
-function _loadbits(pl::PageLoader,
-                   v::AbstractVector{UInt8}=decompressedview(pl),
-                  )
-    𝒯 = juliabasetype(pl)
+function loadbitsplain(::Type{𝒯}, pl::PageLoader,
+                       v::AbstractVector{UInt8}=decompressedview(pl),
+                      ) where {𝒯}
     n = nvalues(pl)
     if isbitstype(𝒯)
         reinterpret(𝒯, view(v, 1:(n*sizeof(𝒯))))
@@ -57,15 +56,20 @@ function _loadbits(pl::PageLoader,
         _load_byte_arrays(u, n)
     end
 end
+loadbitsplain(pl::PageLoader, v::AbstractVector{UInt8}=decompressedview(pl)) = loadbitsplain(juliabasetype(pl), pl, v)
 
-function loadbitsnullable(pl::PageLoader, max_level::Integer=1,
-                          v::AbstractVector{UInt8}=decompressedview(pl),
-                         )
+function _load_dremel_preface(pl::PageLoader, max_level::Integer=1, v::AbstractVector{UInt8}=decompressedview(pl))
     io = IOBuffer(v)
     r = decodehybrid(UInt32, io, nvalues(pl), bitwidth(max_level))
     i = position(io) + 1
     n = count(!iszero, r)
-    𝒯 = juliabasetype(pl)
+    io, r, i, n
+end
+
+function loadbitsnullable(::Type{𝒯}, pl::PageLoader, max_level::Integer=1,
+                          v::AbstractVector{UInt8}=decompressedview(pl),
+                         ) where {𝒯}
+    io, r, i, n = _load_dremel_preface(pl, max_level, v)
     # note that the page may contain padding, so it's not sufficient to determine length of view
     if isbitstype(𝒯)
         ω = reinterpret(𝒯, view(v, i:(i + n*sizeof(𝒯) - 1)))
@@ -75,6 +79,40 @@ function loadbitsnullable(pl::PageLoader, max_level::Integer=1,
         _loadbitsnullable(𝒯, u, r)
     end
 end
+function loadbitsnullable(pl::PageLoader, max_level::Integer=1,
+                          v::AbstractVector{UInt8}=decompressedview(pl))
+    loadbitsnullable(juliabasetype(pl), pl, max_level, v)
+end
+
+function loadbitsplain_dictrefs(::Type{𝒯}, pl::PageLoader, max_level::Integer=1,
+                                v::AbstractVector{UInt8}=decompressedview(pl),
+                               ) where {𝒯}
+    io, r, i, n = _load_dremel_preface(pl, max_level, v)
+    w = Int(leb128decode(UInt32, io))
+    #NOTE: as far as I can tell, the below has *completely different* formatting from the regular
+    # decodehybrid case, and this is basically *undocumented*
+    nbytes = Int(leb128decode(UInt32, io))
+    o = decodebitpacked(io, nbytes, n, w)
+    #TODO: very unlikely we are handling edge cases properly here; also what about nulls?
+    o
+end
+function loadbitsplain_dictrefs(pl::PageLoader, max_level::Integer=1,
+                                v::AbstractVector{UInt8}=decompressedview(pl))
+    loadbitsplain_dictrefs(UInt32, pl, max_level, v)
+end
+
+function loadbitsrle(::Type{𝒯}, pl::PageLoader, max_level::Integer=1,
+                     v::AbstractVector{UInt8}=decompressedview(pl),
+                    ) where {𝒯}
+    io, r, i, n = _load_dremel_preface(pl, max_level, v)
+    o = decodehybrid(𝒯, io, n, sizeof(𝒯))
+    #TODO: have to handle where this is nullable
+    o
+end
+function loadbitsrle(pl::PageLoader, max_level::Integer=1,
+                     v::AbstractVector{UInt8}=decompressedview(pl))
+    loadbitsrle(juliabasetype(pl), pl, max_level, v)
+end
 
 function loadbits(pl::PageLoader)
     mr = maxreplevel(pl)
@@ -82,13 +120,24 @@ function loadbits(pl::PageLoader)
     if mr > 0
         error("some dumbass didn't implement repetition levels yet")
     end
-    @infiltrate
-    if pl.page.header isa DictionaryPageHeader
-        _loadbits(pl)
-    elseif md > 0
-        loadbitsnullable(pl, md)
+    enc = encoding(pl)
+    if enc == :plain
+        md > 0 ? loadbitsnullable(pl, md) : loadbitsplain(pl)
+    elseif isdictencoded(pl)
+        # need to check whether this is the values or ref page
+        pl.page.header isa DictionaryPageHeader ? loadbitsplain(pl) : loadbitsplain_dictrefs(UInt32, pl, md)
+    elseif enc == :rle
+        error("encoding not implemented: $enc")
+    elseif enc == :bit_packed
+        error("encoding not implemented: $enc")
+    elseif enc == :delta_binary_packed
+        error("encoding not implemented: $enc")
+    elseif enc == :delta_byte_array
+        error("encoding not implemented: $enc")
+    elseif enc == :byte_stream_split
+        error("encoding not implemented: $enc")
     else
-        _loadbits(pl)
+        error("unknown encoding: $enc")
     end
 end
 
@@ -103,6 +152,13 @@ convertvalue(pt::ParqTime, x) = Time(pt, x)
 # fixed-length strings will have trailing 0x00 bytes that should be omitted
 convertvalue(pt::ParqString, x::SVector{N,UInt8}) where {N} = rstrip(String(x), Char(0x00))
 
+_load_direct(pl::PageLoader) = BroadcastArray(x -> convertvalue(parqtype(pl), x), loadbits(pl))
 
-load(pl::PageLoader) = BroadcastArray(x -> convertvalue(parqtype(pl), x), loadbits(pl))
+function load(pl::PageLoader)
+    if isdictencoded(pl)
+        pl.page.header isa DictionaryPageHeader ? _load_direct(pl) : loadbits(pl)
+    else
+        _load_direct(pl)
+    end
+end
 

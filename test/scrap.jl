@@ -22,6 +22,10 @@ getloader(ds, n) = PageLoader(ds.schema, getcol(ds, n))
 
 # testing
 
+function wtff()
+    legacytestload("mr_times.parq") |> DataFrame
+end
+
 pd = pythontestload("mr_times.parq")
 
 ds = testload("mr_times.parq")
