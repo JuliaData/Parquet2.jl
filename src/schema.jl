@@ -512,4 +512,7 @@ function RowGroup(r::SchemaNode, rg::Meta.RowGroup, f::Fetcher)
              thriftget(rg, :ordinal, nothing), f)
 end
 
+DataAPI.nrow(rg::RowGroup) = rg.nrows
+DataAPI.ncol(rg::RowGroup) = length(rg.columns)
+
 ColumnChunk(rg::RowGroup, n::Integer) = rg.columns[n]

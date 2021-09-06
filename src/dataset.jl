@@ -48,7 +48,7 @@ end
 
 #TODO: the below is a (probably temporary) first shot at an API for Dataset
 
-ncols(ds::Dataset) = length(children(ds.schema))
+DataAPI.ncol(ds::Dataset) = length(children(ds.schema))
 
 column_schema_nodes(ds::Dataset) = children(ds.schema)
 

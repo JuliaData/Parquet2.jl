@@ -1,7 +1,7 @@
 module Parquet2
 
 #TODO: will have to go through and remove all unnecessary dependencies
-using Thrift, Tables, ShowCases, Dates, UUIDs, StaticArrays, AbstractTrees, Arrow, BitIntegers, Snappy
+using Thrift, Tables, ShowCases, Dates, UUIDs, StaticArrays, AbstractTrees, DataAPI, BitIntegers, Snappy
 using DiskArrays, FillArrays, LazyArrays, OrderedCollections
 #compression codecs
 using Snappy
