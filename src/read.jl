@@ -162,3 +162,7 @@ function load(pl::PageLoader)
     end
 end
 
+
+function load(rg::RowGroup, c::ColumnChunk)
+    #TODO:
+end

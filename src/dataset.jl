@@ -1,11 +1,10 @@
 
-struct Dataset{ℱ<:Fetcher}
+struct Dataset{ℱ<:Fetcher} <: ParquetTable
     filename::String
     main_fetcher::ℱ
     fetchers::Dict{String,ℱ}  # filename => fetcher
     meta_orig::Meta.FileMetaData
     schema::SchemaNode
-    nrows::Int
     row_groups::Vector{RowGroup}
     metadata::Dict{String,String}
 end
@@ -19,7 +18,7 @@ function Dataset(fname::AbstractString;
     m = readmeta(f)
     r = SchemaNode(m.schema; support_legacy)
     rgs = RowGroup.((r,), m.row_groups, (f,))
-    Dataset{typeof(f)}(fname, f, Dict{String,VectorFetcher}(), m, r, 0, rgs, Dict{String,String}())
+    Dataset{typeof(f)}(fname, f, Dict{String,VectorFetcher}(), m, r, rgs, Dict{String,String}())
 end
 
 #TEMP: this is temporary but the default was pissing me off
@@ -46,30 +45,17 @@ function readmeta(f::Fetcher)
     m
 end
 
-#TODO: the below is a (probably temporary) first shot at an API for Dataset
-
-DataAPI.ncol(ds::Dataset) = length(children(ds.schema))
-
-column_schema_nodes(ds::Dataset) = children(ds.schema)
-
-Base.names(ds::Dataset) = [n.name for n ∈ column_schema_nodes(ds)]
-
-SchemaNode(ds::Dataset, n::Integer) = column_schema_nodes(ds)[n]
-SchemaNode(ds::Dataset, name::AbstractString) = ds.schema[[name]]
-
-parqtype(ds::Dataset, n::Union{Integer,AbstractString}) = parqtype(SchemaNode(ds, n))
-
-juliatype(ds::Dataset, n::Union{Integer,AbstractString}) = juliatype(SchemaNode(ds, n))
-
-coltypes(ds::Dataset) = [juliatype(n) for n ∈ column_schema_nodes(ds)]
-
 rowgroups(ds::Dataset) = ds.row_groups
 
 nrowgroups(ds::Dataset) = length(ds.row_groups)
 
+DataAPI.nrow(ds::Dataset) = sum(nrow, rowgroups(ds))
+
 RowGroup(ds::Dataset, n::Integer) = rowgroups(ds)[n]
 
-ColumnChunk(ds::Dataset, r::Integer, c::Integer) = ColumnChunk(RowGroup(ds, r), c)
+ColumnChunk(ds::Dataset, r::Integer, c::Union{Integer,AbstractString}) = ColumnChunk(RowGroup(ds, r), c)
 
-PageLoader(ds::Dataset, r::Integer, c::Integer, p::Integer=1) = PageLoader(ds.schema, ColumnChunk(ds, r, c), p)
+function PageLoader(ds::Dataset, r::Integer, c::Union{Integer,AbstractString}, p::Integer=1)
+    PageLoader(ds.schema, ColumnChunk(ds, r, c), p)
+end
 

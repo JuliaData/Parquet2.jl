@@ -1,11 +1,11 @@
-using Parquet2
+using Parquet2, Tables
 
-using Parquet2: Dataset, SchemaNode, PageIterator, ColumnChunk, Page, PageLoader
+using Parquet2: Dataset, SchemaNode, PageIterator, ColumnChunk, Page, PageLoader, RowGroup
 using Parquet2: leb128encode, leb128decode
 using Parquet2: loadbits, load
 using Parquet2: Fetcher, VectorFetcher, FetcherIO
 using Parquet2: BitUnpackVector
-using Parquet2: nrowgroups, ncols
+using Parquet2: nrowgroups
 
 includet("generate.jl")
 

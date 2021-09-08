@@ -201,6 +201,7 @@ struct SchemaNode{𝒯<:ParquetType}
     name::String
     type::𝒯
     children::OrderedDict{String,SchemaNode}
+    name_lookup::Dict{String,Int}  # for child names
     field_id::Union{Nothing,Int}
     elsize::Int  # really shouldn't be here, but the format absolutely *insists*.  dumb.
     hasnulls::Bool
@@ -220,7 +221,10 @@ function Base.getindex(s::SchemaNode, p::AbstractVector{<:AbstractString})
     n
 end
 
-function SchemaNode(s::Meta.SchemaElement, children::AbstractDict=AbstractDict{<:AbstractString,<:SchemaNode};
+SchemaNode(t::ParquetTable, n::Integer) = column_schema_nodes(t)[n]
+SchemaNode(t::ParquetTable, name::AbstractString) = root_schema_node(t)[[name]]
+
+function SchemaNode(s::Meta.SchemaElement, children::OrderedDict=OrderedDict{<:AbstractString,<:SchemaNode}();
                     support_legacy::Bool=true)
     fid = thriftget(s, :field_id, nothing)
     rtype = thriftgetenum(Meta.FieldRepetitionType, s, :repetition_type, :required)
@@ -228,7 +232,8 @@ function SchemaNode(s::Meta.SchemaElement, children::AbstractDict=AbstractDict{<
     hasnulls = rtype ≠ :required
     isrepeated = rtype == :repeated
     t = parqtype(s; support_legacy)
-    SchemaNode{typeof(t)}(s.name, t, children, fid, elsize, hasnulls, isrepeated)
+    lkp = Dict{String,Int}(n=>i for (i, n) ∈ enumerate(keys(children)))
+    SchemaNode{typeof(t)}(s.name, t, children, lkp, fid, elsize, hasnulls, isrepeated)
 end
 
 parqtype(s::SchemaNode) = s.type
@@ -242,6 +247,8 @@ function SchemaNode(ss::AbstractVector{<:Meta.SchemaElement}, i::Integer=1;
     SchemaNode(s, OrderedDict(ss[j].name=>SchemaNode(ss, j; support_legacy) for j ∈ cidx);
                support_legacy)
 end
+
+namelookup(s::SchemaNode, n::AbstractString) = s.name_lookup[n]
 
 """
     maxreplevel(r::SchemaNode, p)
@@ -492,9 +499,9 @@ encoding(pl::PageLoader) = encoding(pl.page)
 
 isdictencoded(pl::PageLoader) = encoding(pl) ∈ (:plain_dictionary, :rle_dictionary)
 
-#TODO: dictionary encoded columns
 
-struct RowGroup{ℱ<:Fetcher}
+struct RowGroup{ℱ<:Fetcher} <: ParquetTable
+    schema::SchemaNode
     columns::Vector{ColumnChunk}
     ℓ::Int  # size in bytes
     nrows::Int
@@ -507,12 +514,16 @@ end
 function RowGroup(r::SchemaNode, rg::Meta.RowGroup, f::Fetcher)
     idx = hasproperty(rg, :file_offset) ? rg.file_offset+1 : nothing
     cols = ColumnChunk[ColumnChunk(r, c, f) for c ∈ rg.columns]
-    RowGroup(cols, rg.total_byte_size, rg.num_rows,
+    RowGroup(r, cols, rg.total_byte_size, rg.num_rows,
              idx, thriftget(rg, :total_compressed_size, nothing),
              thriftget(rg, :ordinal, nothing), f)
 end
 
 DataAPI.nrow(rg::RowGroup) = rg.nrows
-DataAPI.ncol(rg::RowGroup) = length(rg.columns)
 
 ColumnChunk(rg::RowGroup, n::Integer) = rg.columns[n]
+ColumnChunk(rg::RowGroup, n::AbstractString) = ColumnChunk(rg, namelookup(rg.schema, n))
+
+PageLoader(rg::RowGroup, n::Integer, p::Integer=1) = PageLoader(rg.schema, ColumnChunk(rg, n), p)
+
+#TODO: need Tables.jl interface for columns
