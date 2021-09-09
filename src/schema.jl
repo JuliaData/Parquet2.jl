@@ -459,6 +459,8 @@ function pages!(col::ColumnChunk; metadata_fetch_size::Integer=2048)
 end
 pages(col::ColumnChunk) = isempty(col.pages) ? pages!(col) : col.pages
 
+npages(col::ColumnChunk) = length(pages(col))
+
 
 struct PageLoader{𝒯<:ParquetType,𝒮<:ParquetBitsType,
                   ℰ,ℋ<:PageHeader}

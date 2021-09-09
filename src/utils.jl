@@ -63,4 +63,40 @@ function readthriftδ(io::IO, ::Type{𝒯}) where {𝒯}
 end
 readthriftδ(v::AbstractVector{UInt8}, ::Type{𝒯}) where {𝒯} = readthriftδ(IOBuffer(v), 𝒯)
 
+"""
+    vcat_check_single(vs)
+
+If `vs` has more than one element, return a lazily concatenated array, otherwise, return the only element.
+"""
+vcat_check_single(vs) = length(vs) == 1 ? first(vs) : Vcat(vs...)
+
+
+"""
+    PooledVector <: AbstractVector
+
+A simple implementation of a "pooled" (or "dictionary encoded) rank-1 array, providing read-only access.
+
+In the future this type should be replaced by that provided by PooledArrays.jl, see the issue
+[here](https://github.com/JuliaData/PooledArrays.jl/issues/72).
+"""
+struct PooledVector{𝒯,ℛ<:AbstractVector{<:Integer},𝒱} <: AbstractVector{𝒯}
+    pool::𝒱
+    refs::ℛ
+end
+
+PooledVector{𝒯}(vs, rs) where {𝒯} = PooledVector{𝒯,typeof(rs),typeof(vs)}(vs, rs)     
+PooledVector(vs, rs) = PooledVector{eltype(vs)}(vs, rs)
+
+Base.size(v::PooledVector) = size(v.refs)
+
+Base.IndexStyle(::Type{<:PooledVector}) = IndexLinear()
+
+DataAPI.refarray(v::PooledVector) = v.refs
+DataAPI.refpool(v::PooledVector) = v.pool
+DataAPI.levels(v::PooledVector) = v.pool
+
+Base.@propagate_inbounds function Base.getindex(v::PooledVector, i::Int)
+    @boundscheck checkbounds(v, i)
+    @inbounds v.pool[v.refs[i]+1]
+end
 
