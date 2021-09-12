@@ -33,8 +33,26 @@ abstract type ParquetBitsType <: ParquetType end
 struct ParqBool <: ParquetBitsType end
 juliatype(::ParqBool)::Type{Bool} = Bool
 
+struct ParqUInt8 <: ParquetBitsType end
+juliatype(::ParqUInt8)::Type{UInt8} = UInt8
+
+struct ParqInt8 <: ParquetBitsType end
+juliatype(::ParqInt8)::Type{Int8} = Int8
+
+struct ParqUInt16 <: ParquetBitsType end
+juliatype(::ParqUInt16)::Type{UInt16} = UInt16
+
+struct ParqInt16 <: ParquetBitsType end
+juliatype(::ParqInt16)::Type{Int16} = Int16
+
+struct ParqUInt32 <: ParquetBitsType end
+juliatype(::ParqUInt32)::Type{UInt32} = UInt32
+
 struct ParqInt32 <: ParquetBitsType end
 juliatype(::ParqInt32)::Type{Int32} = Int32
+
+struct ParqUInt64 <: ParquetBitsType end
+juliatype(::ParqUInt64)::Type{UInt64} = UInt64
 
 struct ParqInt64 <: ParquetBitsType end
 juliatype(::ParqInt64)::Type{Int64} = Int64
@@ -58,6 +76,17 @@ valuesize(::ParqFixedByteArray{N}) where {N} = N
 
 abstract type ParquetLogicalType <: ParquetType end
 
+struct ParqDecimal <: ParquetLogicalType
+    scale::Int  # this is negative from theirs because their convention is dumb
+    precision::Int
+end
+juliatype(::ParqDecimal)::Type{Dec64} = Dec64
+
+ParqDecimal(t::Meta.DecimalType) = ParqDecimal(t.scale, t.precision)
+
+#NOTE: we don't yet support arbitrary precision decimals
+DecFP.Dec64(pd::ParqDecimal, x::Real) = Dec64(sign(x), x, pd.scale)
+
 struct ParqString <: ParquetLogicalType end
 juliatype(::ParqString)::Type{String} = String
 
@@ -69,6 +98,12 @@ juliatype(::ParqEnum{ℐ}) where {ℐ} = ℐ
 
 struct ParqDate <: ParquetLogicalType end
 juliatype(::ParqDate)::Type{Date} = Date
+
+struct ParqJSON <: ParquetLogicalType end
+juliatype(::ParqJSON) = AbstractDict{Symbol,Any}
+
+struct ParqBSON <: ParquetLogicalType end
+juliatype(::ParqBSON) = AbstractDict{Symbol,Any}
 
 Dates.Date(pd::ParqDate, x) = Date(1970,1,1) + Day(x)
 
@@ -127,6 +162,21 @@ juliatype(::ParqMissingType)::Type{Missing} = Missing
 struct ParqUUID <: ParquetLogicalType end
 juliatype(::ParqUUID)::Type{UUID} = UUID
 
+"""
+    ParqUnknown{𝒯}
+
+Represents a parquet type that could not be identified.  This stores information obtained from the metadata
+so that objects of the type can be handled elsewhere.  The type parameter is the parquet type of the base type.
+"""
+struct ParqUnknown{𝒯<:ParquetBitsType} <: ParquetLogicalType
+    basetype::𝒯
+    legacy_type_code::Union{Int,Nothing}
+end
+juliatype(u::ParqUnknown) = juliatype(u.basetype)
+
+ParqUnknown(t::ParquetType, c::Union{Integer,Nothing}=nothing) = ParqUnknown{typeof(t)}(t, c)
+
+
 # seriously, WTF
 function _thrift_extract_from_union(u)
     for ϕ ∈ propertynames(u)
@@ -162,14 +212,55 @@ function parqbasetype(t::Integer, ℓ::Integer=0)
 end
 
 function _legacy_parqtype(s::Meta.SchemaElement)
+    # if it doesn't have the field, the type is considered known but we default to the base type
     hasproperty(s, :converted_type) || return parqbasetype(s)
     t = s.converted_type
     if t == 0
         ParqString()
+    elseif t == 1
+        error("nested types not yet implemented")
+    elseif t == 2
+        error("nested types not yet implemented")
+    elseif t == 3
+        error("nested types not yet implemented")
+    elseif t == 4
+        # enum type is read as a string
+        ParqString()
+    elseif t == 5
+        ParqDecimal()
     elseif t == 6
         ParqDate()
+    elseif t == 7
+        ParqTime(-3)
+    elseif t == 8
+        ParqTime(-6)
+    elseif t == 9
+        ParqDateTime(-3)
+    elseif t == 10
+        ParqDateTime(-6)
+    elseif t == 11
+        ParqUInt8()
+    elseif t == 12
+        ParqUInt16()
+    elseif t == 13
+        ParqUInt32()
+    elseif t == 14
+        ParqUInt64()
+    elseif t == 15
+        ParqInt8()
+    elseif t == 16
+        ParqInt16()
+    elseif t == 17
+        ParqInt32()
+    elseif t == 18
+        ParqInt64()
+    elseif t == 19
+        ParqJSON()
+    elseif t == 20
+        ParqBSON()
     else
-        error("some dumbass probably did not implement type $t yet")
+        # can't identify so we handle best we can
+        ParqUnknown(parqbasetype(s), t)
     end
 end
 
@@ -180,7 +271,9 @@ function parqtype(s::Meta.SchemaElement;
     end
     hasproperty(s, :logicalType) || return _legacy_parqtype(s)
     t = _thrift_extract_from_union(s.logicalType)
-    if t isa Meta.StringType
+    if t isa Meta.DecimalType
+        ParqDecimal(t)
+    elseif t isa Meta.StringType
         ParqString()
     elseif t isa Meta.DateType
         ParqDate()
@@ -332,7 +425,14 @@ end
 
 iscompressed(p::Page) = p.ℓ ≠ p.compressed_ℓ
 
-pagelength(ph::Meta.PageHeader) = min(ph.uncompressed_page_size, ph.compressed_page_size)
+function pagelength(ph::Meta.PageHeader)
+    # this check is needed because it's not in general true that compressed size is smaller
+    if ph.compressed_page_size == ph.uncompressed_page_size
+        ph.uncompressed_page_size
+    else
+        ph.compressed_page_size
+    end
+end
 
 Base.length(p::Page) = p.compressed_ℓ
 
@@ -526,6 +626,7 @@ DataAPI.nrow(rg::RowGroup) = rg.nrows
 ColumnChunk(rg::RowGroup, n::Integer) = rg.columns[n]
 ColumnChunk(rg::RowGroup, n::AbstractString) = ColumnChunk(rg, namelookup(rg.schema, n))
 
-PageLoader(rg::RowGroup, n::Integer, p::Integer=1) = PageLoader(rg.schema, ColumnChunk(rg, n), p)
+PageLoader(rg::RowGroup, c::ColumnChunk, p::Integer=1) = PageLoader(rg.schema, c, p)
+PageLoader(rg::RowGroup, n::Union{Integer,AbstractString}, p::Integer=1) = PageLoader(rg, ColumnChunk(rg, n), p)
 
-#TODO: need Tables.jl interface for columns
+Tables.columns(rg::RowGroup) = NamedTuple(Symbol(n)=>load(rg, n) for n ∈ names(rg))

@@ -1,7 +1,7 @@
 module Parquet2
 
 using Tables, Dates, UUIDs, Mmap, StaticArrays, AbstractTrees, DataAPI
-using BitIntegers, Thrift, DiskArrays, FillArrays, LazyArrays, OrderedCollections
+using BitIntegers, Thrift, DiskArrays, FillArrays, LazyArrays, OrderedCollections, DecFP, JSON3, BSON
 #compression codecs
 using Snappy
 

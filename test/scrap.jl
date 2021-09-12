@@ -11,20 +11,8 @@ includet("generate.jl")
 
 testload(name::AbstractString) = Dataset(testparq(name))
 
-function getcol(ds, n)
-    c = ds.row_groups[1].columns[n]
-    Parquet2.pages!(c)
-    c
-end
-
-getloader(ds, n) = PageLoader(ds.schema, getcol(ds, n))
-
 
 # testing
-
-function wtff()
-    legacytestload("mr_times.parq") |> DataFrame
-end
 
 pd = pythontestload("mr_times.parq")
 

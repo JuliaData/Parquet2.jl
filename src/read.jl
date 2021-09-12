@@ -163,14 +163,14 @@ function load(pl::PageLoader)
 end
 
 function _split_dictionary_pages(pl)
-    𝒻 = p -> pl.page.header isa DictionaryPageHeader
+    𝒻 = p -> p.page.header isa DictionaryPageHeader
     filter(𝒻, pl), filter(!𝒻, pl)
 end
 
 function load(rg::RowGroup, c::ColumnChunk)
-    pl = [PageLoader(r, c, i) for i ∈ 1:npages(c)]
+    pl = [PageLoader(rg, c, i) for i ∈ 1:npages(c)]
     if isdictencoded(c)
-        vs, rs = _split_dictionary_pages(rg, c)
+        vs, rs = _split_dictionary_pages(pl)
         vs = vcat_check_single(load.(vs))
         rs = vcat_check_single(load.(rs))
         PooledVector(vs, rs)
@@ -178,3 +178,4 @@ function load(rg::RowGroup, c::ColumnChunk)
         vcat_check_single(load.(pl))
     end
 end
+load(rg::RowGroup, n::Union{Integer,AbstractString}) = load(rg, ColumnChunk(rg, n))

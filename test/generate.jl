@@ -34,6 +34,13 @@ testparq(name::AbstractString) = joinpath(testparqsdir(),name)
 
 legacytestload(name) = Parquet.read_parquet(testparq(name))
 
+function listtestfiles() 
+    filter(readdir(testparqsdir())) do f
+        s = split(f, ".")[end]
+        occursin("parq", s)
+    end
+end
+
 function pythontestload(name)
     pq = fastparquet.ParquetFile(testparq(name))
     df = pq.to_pandas()

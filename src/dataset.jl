@@ -59,3 +59,14 @@ function PageLoader(ds::Dataset, r::Integer, c::Union{Integer,AbstractString}, p
     PageLoader(ds.schema, ColumnChunk(ds, r, c), p)
 end
 
+function Tables.columns(ds::Dataset)
+    sch = Tables.schema(ds)
+    if nrowgroups(ds) == 0
+        NamedTuple(n=>Vector{t}() for (n,t) ∈ zip(sch.names, sch.types))
+    elseif rowgroups(ds) == 1
+        Tables.columns(RowGroup(ds, 1))
+    else
+        tbls = [Tables.columns(rg) for rg ∈ rowgroups(ds)]
+        NamedTuple(n=>Vcat((tbls[i][n] for i ∈ 1:length(tbls))...) for n ∈ sch.names)
+    end
+end
