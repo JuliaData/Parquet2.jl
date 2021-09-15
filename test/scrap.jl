@@ -12,7 +12,7 @@ includet("generate.jl")
 testload(name::AbstractString) = Dataset(testparq(name))
 
 
-# testing
+#TODO: start setting up tests with ReTest
 
 pd = pythontestload("mr_times.parq")
 

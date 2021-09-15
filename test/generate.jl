@@ -28,7 +28,7 @@ function savetest(fname="test1.parq", df=maketest())
                      )
 end
 
-testparqsdir() = joinpath(ENV["HOME"],"src","fastparquet","test-data")
+testparqsdir(fname="") = joinpath(ENV["HOME"],"src","fastparquet","test-data",fname)
 
 testparq(name::AbstractString) = joinpath(testparqsdir(),name)
 

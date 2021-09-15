@@ -34,9 +34,10 @@ function _loadbitsnullable(::Type{<:Array}, u::AbstractVector{UInt8}, r::Abstrac
     k = 1
     for (i, ρ) ∈ enumerate(r)
         if ρ == 0
-            push!(v, missing)
+            v[i] = missing
             continue
         end
+        # should try to confirm this isn't too slow...
         ℓ = reinterpret(UInt32, view(u, k:(k+3)))[1]
         k += 4
         v[i] = view(u, k:(k + ℓ - 1))
@@ -52,8 +53,7 @@ function loadbitsplain(::Type{𝒯}, pl::PageLoader,
     if isbitstype(𝒯)
         reinterpret(𝒯, view(v, 1:(n*sizeof(𝒯))))
     else
-        u = view(v, 1:length(pl))
-        _load_byte_arrays(u, n)
+        _load_byte_arrays(v, n)
     end
 end
 loadbitsplain(pl::PageLoader, v::AbstractVector{UInt8}=decompressedview(pl)) = loadbitsplain(juliabasetype(pl), pl, v)
@@ -92,9 +92,8 @@ function loadbitsplain_dictrefs(::Type{𝒯}, pl::PageLoader, max_level::Integer
     #NOTE: as far as I can tell, the below has *completely different* formatting from the regular
     # decodehybrid case, and this is basically *undocumented*
     nbytes = Int(leb128decode(UInt32, io))
-    o = decodebitpacked(io, nbytes, n, w)
-    #TODO: very unlikely we are handling edge cases properly here; also what about nulls?
-    o
+    u = decodebitpacked(io, nbytes, n, w)
+    n == nvalues(pl) ? u : _loadbitsnullable(UInt32, u, r)
 end
 function loadbitsplain_dictrefs(pl::PageLoader, max_level::Integer=1,
                                 v::AbstractVector{UInt8}=decompressedview(pl))
