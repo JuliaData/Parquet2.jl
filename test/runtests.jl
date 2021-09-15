@@ -1,6 +1,5 @@
-using Parquet2
-using Test
+using Parquet2, ReTest
 
-@testset "Parquet2.jl" begin
-    # Write your tests here.
-end
+include("Parquet2Tests.jl")
+
+retest(Parquet2Tests)

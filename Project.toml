@@ -28,11 +28,11 @@ Thrift = "8d9c9c80-f77e-5080-9541-c6f69d204e22"
 UUIDs = "cf7118a7-6976-5b1a-9a39-7adc72f591a4"
 
 [compat]
-julia = "1.5"
+julia = "1.6"
 
 [extras]
 Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
-Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+ReTest = "e0db7c4e-2690-44b9-bad6-7687da720f89"
 
 [targets]
-test = ["Test", "Random"]
+test = ["ReTest", "Random"]
