@@ -51,8 +51,6 @@ Tables.istable(::ParquetTable) = true
 
 Tables.columnaccess(::ParquetTable) = true
 
-Tables.columns(t::ParquetTable) = t
-
 Tables.schema(t::ParquetTable) = Tables.Schema(names(t), juliatypes(t))
 
 Tables.columns(t::ParquetTable) = NamedTuple(Symbol(n)=>load(t, n) for n ∈ names(t))
