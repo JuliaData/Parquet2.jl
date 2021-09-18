@@ -14,7 +14,7 @@ function Dataset(fname::AbstractString;
                  support_legacy::Bool=true,
                 )
     # somehow mmap does not check this... not sure if I consider that a bug or a feature
-    isfile(fname) || throw(ArgumentError("file $f does not exist"))
+    isfile(fname) || throw(ArgumentError("file $fname does not exist"))
     f = VectorFetcher(Mmap.mmap(fname))
     isparquet(f) || error("invalid parquet Dataset $fname")
     m = readmeta(f)

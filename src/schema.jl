@@ -434,7 +434,8 @@ function pagelength(ph::Meta.PageHeader)
     end
 end
 
-Base.length(p::Page) = p.compressed_ℓ
+# this always gives the length of the (decompressed) page view
+Base.length(p::Page) = p.ℓ
 
 Base.firstindex(p::Page) = firstindex(p)
 Base.lastindex(p::Page) = lastindex(p)

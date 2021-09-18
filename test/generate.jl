@@ -1,4 +1,4 @@
-using PyCall, Dates, DataFrames, Random, BenchmarkTools, OrderedCollections
+using PyCall, Dates, DataFrames, Random, BenchmarkTools, OrderedCollections, REPL, REPL.TerminalMenus
 import Parquet  # has some annoying exports like ncols
 
 
@@ -30,6 +30,8 @@ end
 
 testparqsdir(fname="") = joinpath(ENV["HOME"],"src","fastparquet","test-data",fname)
 
+testfiles() = readdir(testparqsdir())
+
 testparq(name::AbstractString) = joinpath(testparqsdir(),name)
 
 legacytestload(name) = Parquet.read_parquet(testparq(name))
@@ -46,3 +48,8 @@ function pythontestload(name)
     df = pq.to_pandas()
 end
 
+function pythontestload()
+    fs = readdir(testparqsdir())
+    idx = request("python open:", RadioMenu(fs, charset=:unicode))
+    pythontestload(name)
+end

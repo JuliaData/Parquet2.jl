@@ -66,7 +66,7 @@ function _load_dremel_preface(pl::PageLoader, max_level::Integer=1, v::AbstractV
     io, r, i, n
 end
 
-function loadbitsnullable(::Type{𝒯}, pl::PageLoader, max_level::Integer=1,
+function loadbitsnullable(::Type{𝒯}, pl::PageLoader, max_level::Integer=maxdeflevel(pl),
                           v::AbstractVector{UInt8}=decompressedview(pl),
                          ) where {𝒯}
     io, r, i, n = _load_dremel_preface(pl, max_level, v)
@@ -79,12 +79,12 @@ function loadbitsnullable(::Type{𝒯}, pl::PageLoader, max_level::Integer=1,
         _loadbitsnullable(𝒯, u, r)
     end
 end
-function loadbitsnullable(pl::PageLoader, max_level::Integer=1,
+function loadbitsnullable(pl::PageLoader, max_level::Integer=maxdeflevel(pl),
                           v::AbstractVector{UInt8}=decompressedview(pl))
     loadbitsnullable(juliabasetype(pl), pl, max_level, v)
 end
 
-function loadbitsplain_dictrefs(::Type{𝒯}, pl::PageLoader, max_level::Integer=1,
+function loadbitsplain_dictrefs(::Type{𝒯}, pl::PageLoader, max_level::Integer=maxdeflevel(pl),
                                 v::AbstractVector{UInt8}=decompressedview(pl),
                                ) where {𝒯}
     io, r, i, n = _load_dremel_preface(pl, max_level, v)
@@ -95,12 +95,12 @@ function loadbitsplain_dictrefs(::Type{𝒯}, pl::PageLoader, max_level::Integer
     u = decodebitpacked(io, nbytes, n, w)
     n == nvalues(pl) ? u : _loadbitsnullable(UInt32, u, r)
 end
-function loadbitsplain_dictrefs(pl::PageLoader, max_level::Integer=1,
+function loadbitsplain_dictrefs(pl::PageLoader, max_level::Integer=maxdeflevel(pl),
                                 v::AbstractVector{UInt8}=decompressedview(pl))
     loadbitsplain_dictrefs(UInt32, pl, max_level, v)
 end
 
-function loadbitsrle(::Type{𝒯}, pl::PageLoader, max_level::Integer=1,
+function loadbitsrle(::Type{𝒯}, pl::PageLoader, max_level::Integer=maxdeflevel(pl),
                      v::AbstractVector{UInt8}=decompressedview(pl),
                     ) where {𝒯}
     io, r, i, n = _load_dremel_preface(pl, max_level, v)
@@ -108,7 +108,7 @@ function loadbitsrle(::Type{𝒯}, pl::PageLoader, max_level::Integer=1,
     #TODO: have to handle where this is nullable
     o
 end
-function loadbitsrle(pl::PageLoader, max_level::Integer=1,
+function loadbitsrle(pl::PageLoader, max_level::Integer=maxdeflevel(pl),
                      v::AbstractVector{UInt8}=decompressedview(pl))
     loadbitsrle(juliabasetype(pl), pl, max_level, v)
 end

@@ -18,7 +18,7 @@ function Base.show(io::IO, t::ParquetTable)
     print(io, "\n")
     sch = Tables.schema(t)
     if isempty(sch.names)
-        printstyled(io, "\t[no columns]", color=:red)
+        printstyled(io, "\t[no columns]\n", color=:red)
     else
         foreach(tpl -> show_schema_row(io, tpl...), zip(1:length(sch.names), sch.names, sch.types))
     end
@@ -36,4 +36,5 @@ function Base.show(io::IO, c::ColumnChunk)
         printstyled(io, "[$(length(c.pages)) pages]", color=:magenta)
         isdictencoded(c) && print(io, "  (dict encoded)")
     end
+    print(io, "\n")
 end
