@@ -623,10 +623,16 @@ end
 
 DataAPI.nrow(rg::RowGroup) = rg.nrows
 
+Base.length(rg::RowGroup) = rg.ℓ
+
 ColumnChunk(rg::RowGroup, n::Integer) = rg.columns[n]
 ColumnChunk(rg::RowGroup, n::AbstractString) = ColumnChunk(rg, namelookup(rg.schema, n))
 
 PageLoader(rg::RowGroup, c::ColumnChunk, p::Integer=1) = PageLoader(rg.schema, c, p)
 PageLoader(rg::RowGroup, n::Union{Integer,AbstractString}, p::Integer=1) = PageLoader(rg, ColumnChunk(rg, n), p)
+
+isnrowsknown(rg::RowGroup) = true
+
+Base.getindex(rg::RowGroup, n::Union{Integer,AbstractString}) = ColumnChunk(rg, n)
 
 Tables.columns(rg::RowGroup) = NamedTuple(Symbol(n)=>load(rg, n) for n ∈ names(rg))

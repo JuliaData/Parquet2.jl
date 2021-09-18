@@ -23,9 +23,6 @@ function Dataset(fname::AbstractString;
     Dataset{typeof(f)}(fname, f, Dict{String,VectorFetcher}(), m, r, rgs, Dict{String,String}())
 end
 
-#TEMP: this is temporary but the default was pissing me off
-Base.show(io::IO, f::Dataset) = print(io, "Parquet2.Dataset($(length(f)))")
-
 Base.length(ds::Dataset) = length(ds.main_fetcher)
 
 _min_parquet_size() = 2*length(MAGIC) + FOOTER_LENGTH
@@ -61,14 +58,14 @@ function PageLoader(ds::Dataset, r::Integer, c::Union{Integer,AbstractString}, p
     PageLoader(ds.schema, ColumnChunk(ds, r, c), p)
 end
 
-function Tables.columns(ds::Dataset)
-    sch = Tables.schema(ds)
+function load(ds::Dataset, n::Union{Integer,AbstractString})
     if nrowgroups(ds) == 0
-        NamedTuple(n=>Vector{t}() for (n,t) ∈ zip(sch.names, sch.types))
-    elseif rowgroups(ds) == 1
-        Tables.columns(RowGroup(ds, 1))
+        Vector{juliatype(t, n)}()
+    elseif nrowgroups(ds) == 1
+        load(RowGroup(ds, 1), n)
     else
-        tbls = [Tables.columns(rg) for rg ∈ rowgroups(ds)]
-        NamedTuple(n=>Vcat((tbls[i][n] for i ∈ 1:length(tbls))...) for n ∈ sch.names)
+        Vcat((load(rg, n) for rg ∈ rowgroups(ds))...)
     end
 end
+
+Tables.partitions(ds::Dataset) = rowgroups(ds)

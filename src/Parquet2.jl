@@ -25,5 +25,6 @@ include("dataset.jl")
 include("codec.jl")
 include("read.jl")
 include("utils.jl")
+include("show.jl")
 
 end
