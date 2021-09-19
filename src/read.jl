@@ -1,6 +1,4 @@
 
-#TODO: also whatever definition levels need to do
-
 const ByteArrayView = SubArray{UInt8,1,Vector{UInt8},Tuple{UnitRange{Int64}},true}
 
 function _loadbitsnullable(::Type{𝒯}, w::AbstractVector{𝒯}, r::AbstractVector{<:Integer}) where {𝒯}
@@ -46,73 +44,83 @@ function _loadbitsnullable(::Type{<:Array}, u::AbstractVector{UInt8}, r::Abstrac
     v
 end
 
-function loadbitsplain(::Type{𝒯}, pl::PageLoader,
-                       v::AbstractVector{UInt8}=decompressedview(pl),
-                      ) where {𝒯}
+function loadnullmask!(pl::PageLoader)
+    md = maxdeflevel(pl)
+    md ≥ 1 || return nothing
+    io = IOBuffer(view(pl))
+    r = decodehybrid(io, UInt32, bitwidth(md), nvalues(pl))
+    pl.δ = position(io) + 1
+    pl.n_non_null = count(!iszero, r)
+    r
+end
+
+function loadbitsplain(::Type{𝒯}, pl::PageLoader, ::Nothing=nothing) where {𝒯}
     n = nvalues(pl)
     if isbitstype(𝒯)
-        reinterpret(𝒯, view(v, 1:(n*sizeof(𝒯))))
+        reinterpret(𝒯, view(view(pl), 1:(n*sizeof(𝒯))))
     else
-        _load_byte_arrays(v, n)
+        _load_byte_arrays(view(pl), n)
     end
 end
-loadbitsplain(pl::PageLoader, v::AbstractVector{UInt8}=decompressedview(pl)) = loadbitsplain(juliabasetype(pl), pl, v)
+loadbitsplain(pl::PageLoader, ::Nothing=nothing) = loadbitsplain(juliabasetype(pl), pl, nothing)
 
-function _load_dremel_preface(pl::PageLoader, max_level::Integer=1, v::AbstractVector{UInt8}=decompressedview(pl))
-    io = IOBuffer(v)
-    r = decodehybrid(UInt32, io, nvalues(pl), bitwidth(max_level))
-    i = position(io) + 1
-    n = count(!iszero, r)
-    io, r, i, n
-end
-
-function loadbitsnullable(::Type{𝒯}, pl::PageLoader, max_level::Integer=maxdeflevel(pl),
-                          v::AbstractVector{UInt8}=decompressedview(pl),
-                         ) where {𝒯}
-    io, r, i, n = _load_dremel_preface(pl, max_level, v)
+function loadbitsplain(::Type{𝒯}, pl::PageLoader, r::AbstractVector{<:Integer}) where {𝒯}
     # note that the page may contain padding, so it's not sufficient to determine length of view
-    if isbitstype(𝒯)
-        ω = reinterpret(𝒯, view(v, i:(i + n*sizeof(𝒯) - 1)))
-        n == nvalues(pl) ? ω : _loadbitsnullable(𝒯, ω, r)
-    else
-        u = view(v, i:length(pl))
-        _loadbitsnullable(𝒯, u, r)
-    end
+    v = view(pl)
+    u = isbitstype(𝒯) ? reinterpret(𝒯, view(v, i:(i + n*sizeof(𝒯) - 1))) : v
+    _loadbitsnullable(𝒯, u, r)
 end
-function loadbitsnullable(pl::PageLoader, max_level::Integer=maxdeflevel(pl),
-                          v::AbstractVector{UInt8}=decompressedview(pl))
-    loadbitsnullable(juliabasetype(pl), pl, max_level, v)
-end
+loadbitsplain(pl::PageLoader, r::AbstractVector) = loadbitsplain(juliabasetype(pl), pl, r)
 
-function loadbitsplain_dictrefs(::Type{𝒯}, pl::PageLoader, max_level::Integer=maxdeflevel(pl),
-                                v::AbstractVector{UInt8}=decompressedview(pl),
-                               ) where {𝒯}
+#TODO: dict stuff still very fucked
+function loadbitsnullable_dictrefs(::Type{𝒯}, pl::PageLoader, max_level::Integer=maxdeflevel(pl),
+                                   v::AbstractVector{UInt8}=decompressedview(pl),
+                                  ) where {𝒯}
     io, r, i, n = _load_dremel_preface(pl, max_level, v)
     w = Int(leb128decode(UInt32, io))
     #NOTE: as far as I can tell, the below has *completely different* formatting from the regular
     # decodehybrid case, and this is basically *undocumented*
     nbytes = Int(leb128decode(UInt32, io))
-    u = decodebitpacked(io, nbytes, n, w)
+    u = decodebitpacked(io, UInt32, nbytes, n, w)
     n == nvalues(pl) ? u : _loadbitsnullable(UInt32, u, r)
+end
+function loadbitsplain_dictrefs(::Type{𝒯}, pl::PageLoader, max_level::Integer=maxdeflevel(pl),
+                                v::AbstractVector{UInt8}=decompressedview(pl)) where {𝒯}
+    w = Int(leb128decode(UInt32, io))
+    nbytes = Int(leb128decode(UInt32, io))
+    decodebitpacked(io, UInt32, nbytes, nvalues(pl), w)
+end
+function loadbitsplain_dictrefs_rle(::Type{𝒯}, pl::PageLoader, max_level::Integer=maxdeflevel(pl),
+                                    v::AbstractVector{UInt8}=decompressedview(pl)) where {𝒯}
+    io, r, i, n = _load_dremel_preface(pl, max_level, v)
+    #w = Int(leb128decode(UInt32, io))
+    #nbytes = length(v) - position(io)
+    #decodehybrid(io, UInt32, w, nvalues(pl); nbytes)
 end
 function loadbitsplain_dictrefs(pl::PageLoader, max_level::Integer=maxdeflevel(pl),
                                 v::AbstractVector{UInt8}=decompressedview(pl))
-    loadbitsplain_dictrefs(UInt32, pl, max_level, v)
+    if encoding(pl) == :rle_dictionary
+        loadbitsplain_dictrefs_rle(UInt32, pl, max_level, v)
+    else
+        loadbitsplain_dictrefs(UInt32, pl, max_level, v)
+    end
 end
 
-function loadbitsrle(::Type{𝒯}, pl::PageLoader, max_level::Integer=maxdeflevel(pl),
-                     v::AbstractVector{UInt8}=decompressedview(pl),
-                    ) where {𝒯}
-    io, r, i, n = _load_dremel_preface(pl, max_level, v)
-    o = decodehybrid(𝒯, io, n, sizeof(𝒯))
-    #TODO: have to handle where this is nullable
-    o
-end
-function loadbitsrle(pl::PageLoader, max_level::Integer=maxdeflevel(pl),
-                     v::AbstractVector{UInt8}=decompressedview(pl))
-    loadbitsrle(juliabasetype(pl), pl, max_level, v)
+#FIX: how do we ensure nullables are always read the same way?
+
+function loadbits(pl::PageLoader)
+    r = loadnullmask!(pl)
+    enc = encoding(pl)
+    if enc == :plain
+        loadbitsplain(pl, r)
+    elseif isdictencoded(pl)
+        pl.page.header isa DictionaryPageHeader ? loadbitsplain(pl, r) : loadbitsplain_dictrefs(pl, md)
+    else
+        error("unkown encoding: $enc")
+    end
 end
 
+#=
 function loadbits(pl::PageLoader)
     mr = maxreplevel(pl)
     md = maxdeflevel(pl)
@@ -123,7 +131,14 @@ function loadbits(pl::PageLoader)
     if enc == :plain
         md > 0 ? loadbitsnullable(pl, md) : loadbitsplain(pl)
     elseif isdictencoded(pl)
-        # need to check whether this is the values or ref page
+        # first check whether refs or value page
+        if pl.page.header isa DictionaryPageHeader
+            loadbitsplain(pl)
+        elseif md > 0  # need to check if nullable
+            loadbitsnullable_dictrefs(UInt32, pl, md)
+        else
+            loadbitsplain_dictrefs(UInt32, pl)
+        end
         pl.page.header isa DictionaryPageHeader ? loadbitsplain(pl) : loadbitsplain_dictrefs(UInt32, pl, md)
     elseif enc == :rle
         error("encoding not implemented: $enc")
@@ -139,6 +154,7 @@ function loadbits(pl::PageLoader)
         error("unknown encoding: $enc")
     end
 end
+=#
 
 #TODO: obviously not done with these yet...
 convertvalue(::ParquetType, ::Missing) = missing

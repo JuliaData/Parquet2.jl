@@ -450,7 +450,7 @@ function Page(h::Meta.PageHeader, buf::PageBuffer)
                                thriftget(h, :crc, nothing), buf)
 end
 
-Base.view(p::Page) = view(p.buffer)
+Base.view(p::Page, δ::Integer=0) = view(p.buffer, δ)
 
 
 # this can have arbitrarily many pages, in newer versions there is a page index
@@ -563,17 +563,27 @@ pages(col::ColumnChunk) = isempty(col.pages) ? pages!(col) : col.pages
 npages(col::ColumnChunk) = length(pages(col))
 
 
-struct PageLoader{𝒯<:ParquetType,𝒮<:ParquetBitsType,
-                  ℰ,ℋ<:PageHeader}
+mutable struct PageLoader{𝒯<:ParquetType,𝒮<:ParquetBitsType,
+                          ℰ,ℋ<:PageHeader,𝒱<:AbstractVector{UInt8}}
     schema::SchemaNode  # this is the root node; still needed here for metadata
     node::SchemaNode{𝒯}
     column::ColumnChunk{𝒮}
     page::Page{ℰ,ℋ}
+    view::𝒱
+    δ::Int
+    n_non_null::Int
 
     function PageLoader(r::SchemaNode{𝒯}, col::ColumnChunk{𝒮}, p::Page{ℰ,ℋ}) where {𝒯,𝒮,ℰ,ℋ}
         n = r[col.schema_path]
-        new{typeof(parqtype(n)),𝒮,ℰ,ℋ}(r, n, col, p)
+        v = col.decompressor(view(p))
+        new{typeof(parqtype(n)),𝒮,ℰ,ℋ,typeof(v)}(r, n, col, p, v, 0, nvalues(p))
     end
+end
+
+function reset!(pl::PageLoader)
+    pl.δ = 0
+    pl.n_non_null = nvalues(pl.page)
+    pl
 end
 
 PageLoader(r::SchemaNode, col::ColumnChunk, i::Integer=1)  = PageLoader(r, col, pages(col)[i])
@@ -583,7 +593,7 @@ Base.lastindex(pl::PageLoader) = lastindex(pl.page)
 
 Base.length(pl::PageLoader) = length(pl.page)
 
-Base.view(pl::PageLoader) = view(pl.page)
+Base.view(pl::PageLoader) = view(pl.view, (1+pl.δ):length(pl.view))
 
 decompressedview(pl::PageLoader) = pl.column.decompressor(view(pl))
 

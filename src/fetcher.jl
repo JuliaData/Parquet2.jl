@@ -13,7 +13,7 @@ struct PageBuffer
     b::Int
 end
 
-Base.view(pb::PageBuffer) = view(pb.v, pb.a:pb.b)
+Base.view(pb::PageBuffer, δ::Integer=0) = view(pb.v, (pb.a + δ):pb.b)
 
 Base.firstindex(pb::PageBuffer) = pb.a
 Base.lastindex(pb::PageBuffer) = pb.b

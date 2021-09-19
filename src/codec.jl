@@ -157,19 +157,52 @@ function readfixed(w::AbstractArray{UInt8}, ::Type{𝒯}, N::Integer, i::Integer
     v
 end
 
-decodebitpacked(io::IO, h::Integer, n::Integer, w::Integer) = BitUnpackVector{UInt32}(read(io, h), w, n)
+"""
+    decodebitpacked(io, 𝒯, η, w)
 
-function decodehybrid(::Type{𝒯}, io::IO, n::Integer, w::Integer=8;
+Decode a run of bit-packed ata of length `η` bytes and bit width `w` from `io`.
+`𝒯` is the type of the decoded values.
+"""
+function decodebitpacked(io::IO, ::Type{𝒯}, η::Integer, n::Integer, w::Integer) where {𝒯}
+    BitUnpackVector{𝒯}(read(io, η), w, n)
+end
+
+"""
+    decoderle1(io::IO, 𝒯, w, η)
+
+Decode a single run of `η` run-length-encoded values from `io` with bit width `w`.
+`𝒯` is the type of the decoded values.
+"""
+decoderle1(io::IO, ::Type{𝒯}, w::Integer, η::Integer) where {𝒯} = Fill(readfixed(io, 𝒯, cld(w, 8)), η)
+
+"""
+    decodehybrid(io::IO, 𝒯, w=8, ℓ=-1; nbytes=Int(read(io, UInt32)))
+
+Decode an array of element type `𝒯` from `io` according to parquet's run-length-encoded/bit-packed
+hybrid encoding scheme as described
+[here](https://github.com/apache/parquet-format/blob/master/Encodings.md#run-length-encoding--bit-packing-hybrid-rle--3).
+
+## Arguments
+- `𝒯`: the element type of the decoded array.
+- `io`: the IO stream to read from.
+- `ℓ`: the length in bytes of the bit-packed array.  Only used if the encoded data is bit-packed.
+- `w`: the width (in bits) of elements read from either the run-length or bit-pack encoding.
+- `nbytes`: the total number of bytes of the hybrid encoded data, excluding this number.  By default,
+    this contained in the first 4 bytes of the encoding.
+"""
+function decodehybrid(io::IO, ::Type{𝒯},
+                      w::Integer=8, ℓ::Integer=-1;
                       nbytes::Integer=Int(read(io, UInt32)),
                      ) where {𝒯}
     p₀ = position(io)
     vs = []
     while position(io) - p₀ < nbytes
         h = Int(leb128decode(UInt32, io))
+        @infiltrate
         if iseven(h)
-            push!(vs, Fill(readfixed(io, 𝒯, cld(w,8)), h >> 1))
+            push!(vs, decoderle1(io, 𝒯, w, h >> 1))
         else
-            push!(vs, decodebitpacked(io, h >> 1, n, w))
+            push!(vs, decodebitpacked(io, 𝒯, h >> 1, ℓ, w))
         end
     end
     # return types seem reasonable, but this still makes me a little nervous...

@@ -16,10 +16,17 @@ function testload()
     fs = readdir(testparqsdir())
 end
 
+testloadboth(str) = (pythontestload(str), testload(str))
 
-#TODO: WTF is going on with "repeated_no_annotation.parquet"??
 
-#pd = pythontestload("nested.parq")
+# comparing dictionaries... latter one works
 
-#ds = testload("nested.parq")
+fname = "repeated_no_annotation.parquet"
 
+pd = pythontestload(fname)
+ds = testload(fname)
+
+fname1 = "test-null-dictionary.parquet"
+
+pd1 = pythontestload(fname1)
+ds1 = testload(fname1)
