@@ -201,7 +201,7 @@ function decodehybrid(io::IO, ::Type{𝒯},
         if iseven(h)
             push!(vs, decoderle1(io, 𝒯, w, h >> 1))
         else
-            push!(vs, decodebitpacked(io, 𝒯, h >> 1, ℓ, w))
+            push!(vs, decodebitpacked(io, 𝒯, 8(h >> 1), ℓ, w))
         end
     end
     # return types seem reasonable, but this still makes me a little nervous...

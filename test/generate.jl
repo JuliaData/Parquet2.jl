@@ -20,6 +20,14 @@ function maketest()
     df
 end
 
+function make_dict_test()
+    df = pandas.DataFrame(OrderedDict("wtf"=>collect(1:10)), dtype="category")
+end
+
+function save_dict_test(fname="dictwtf.parq", df=make_dict_test())
+    fastparquet.write(fname, df)
+end
+
 function savetest(fname="test1.parq", df=maketest())
     isfile(fname) && rm(fname)
     fastparquet.write(fname, df, times="int96", has_nulls=["ints_missings"],
