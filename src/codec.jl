@@ -185,7 +185,7 @@ hybrid encoding scheme as described
 ## Arguments
 - `𝒯`: the element type of the decoded array.
 - `io`: the IO stream to read from.
-- `ℓ`: the length in bytes of the bit-packed array.  Only used if the encoded data is bit-packed.
+- `ℓ`: the number of values in the resulting array.  Only used if the encoded data is bit-packed.
 - `w`: the width (in bits) of elements read from either the run-length or bit-pack encoding.
 - `nbytes`: the total number of bytes of the hybrid encoded data, excluding this number.  By default,
     this contained in the first 4 bytes of the encoding.
@@ -196,9 +196,8 @@ function decodehybrid(io::IO, ::Type{𝒯},
                      ) where {𝒯}
     p₀ = position(io)
     vs = []
-    while position(io) - p₀ < nbytes
+    while !eof(io) && position(io) - p₀ < nbytes
         h = Int(leb128decode(UInt32, io))
-        @infiltrate
         if iseven(h)
             push!(vs, decoderle1(io, 𝒯, w, h >> 1))
         else

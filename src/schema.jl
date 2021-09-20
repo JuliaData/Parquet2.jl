@@ -612,6 +612,10 @@ encoding(pl::PageLoader) = encoding(pl.page)
 
 isdictencoded(pl::PageLoader) = encoding(pl) ∈ (:plain_dictionary, :rle_dictionary)
 
+isdictpool(pl::PageLoader) = pl.page.header isa DictionaryPageHeader
+
+hasnullmask(pl::PageLoader, md::Integer=maxdeflevel(pl)) = md ≥ 1 && !isdictpool(pl)
+
 
 struct RowGroup{ℱ<:Fetcher} <: ParquetTable
     schema::SchemaNode
