@@ -160,11 +160,11 @@ end
 """
     decodebitpacked(io, 𝒯, η, w)
 
-Decode a run of bit-packed ata of length `η` bytes and bit width `w` from `io`.
+Decode a run of bit-packed ata of length `η` bits and bit width `w` from `io`.
 `𝒯` is the type of the decoded values.
 """
 function decodebitpacked(io::IO, ::Type{𝒯}, η::Integer, n::Integer, w::Integer) where {𝒯}
-    BitUnpackVector{𝒯}(read(io, η), w, n)
+    BitUnpackVector{𝒯}(read(io, cld(η, 8)), w, n)
 end
 
 """
@@ -201,7 +201,10 @@ function decodehybrid(io::IO, ::Type{𝒯},
         if iseven(h)
             push!(vs, decoderle1(io, 𝒯, w, h >> 1))
         else
-            push!(vs, decodebitpacked(io, 𝒯, 8(h >> 1), ℓ, w))
+            # we pass the number of bits to read, which is converted in decodebitpacked
+            # to the number of bytes read (for consisntecy with decoderle1)
+            # the factor of 8 is part of the format
+            push!(vs, decodebitpacked(io, 𝒯, 8w*(h >> 1), ℓ, w))
         end
     end
     # return types seem reasonable, but this still makes me a little nervous...

@@ -780,7 +780,7 @@ union ColumnCryptoMetaData {
   2: EncryptionWithColumnKey ENCRYPTION_WITH_COLUMN_KEY
 }
 
-struct ColumnChunk {
+struct Column {
   /** File where column data is stored.  If not set, assumed to be same file as
     * metadata.  This path is relative to the current file.
     **/
@@ -795,16 +795,16 @@ struct ColumnChunk {
    **/
   3: optional ColumnMetaData meta_data
 
-  /** File offset of ColumnChunk's OffsetIndex **/
+  /** File offset of Column's OffsetIndex **/
   4: optional i64 offset_index_offset
 
-  /** Size of ColumnChunk's OffsetIndex, in bytes **/
+  /** Size of Column's OffsetIndex, in bytes **/
   5: optional i32 offset_index_length
 
-  /** File offset of ColumnChunk's ColumnIndex **/
+  /** File offset of Column's ColumnIndex **/
   6: optional i64 column_index_offset
 
-  /** Size of ColumnChunk's ColumnIndex, in bytes **/
+  /** Size of Column's ColumnIndex, in bytes **/
   7: optional i32 column_index_length
 
   /** Crypto metadata of encrypted columns **/
@@ -818,7 +818,7 @@ struct RowGroup {
   /** Metadata for each column chunk in this row group.
    * This list must have the same order as the SchemaElement list in FileMetaData.
    **/
-  1: required list<ColumnChunk> columns
+  1: required list<Column> columns
 
   /** Total byte size of all the uncompressed column data in this row group **/
   2: required i64 total_byte_size

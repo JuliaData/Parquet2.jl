@@ -1,7 +1,7 @@
 using Parquet2, Tables
 using QuickMenus
 
-using Parquet2: Dataset, SchemaNode, PageIterator, ColumnChunk, Page, PageLoader, RowGroup
+using Parquet2: Dataset, SchemaNode, PageIterator, Column, Page, PageLoader, RowGroup
 using Parquet2: leb128encode, leb128decode
 using Parquet2: loadbits, load
 using Parquet2: Fetcher, VectorFetcher, FetcherIO
@@ -21,7 +21,7 @@ testloadboth(str) = (pythontestload(str), testload(str))
 
 # comparing dictionaries... latter one works
 
-fname = "repeated_no_annotation.parquet"
+fname = "test-null.parquet"
 
 pd = pythontestload(fname)
 ds = testload(fname)

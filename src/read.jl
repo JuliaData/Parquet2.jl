@@ -74,7 +74,7 @@ loadbitsplain(pl::PageLoader, r::AbstractVector) = loadbitsplain(juliabasetype(p
 
 # since this can only be used for "dremel levels" or boos, bit width is always 1
 function loadbitshybrid(::Type{𝒯}, pl::PageLoader, ::Nothing=nothing;
-                     width::Integer=1) where {𝒯}
+                        width::Integer=1) where {𝒯}
     decodehybrid(IOBuffer(view(pl)), 𝒯, width, nvalues(pl); nbytes=length(view(pl)))
 end
 loadbitshybrid(pl::PageLoader, ::Nothing=nothing; width::Integer=1) = loadbitshybrid(juliabasetype(pl), pl, nothing; width)
@@ -135,12 +135,8 @@ function _split_dictionary_pages(pl)
     filter(𝒻, pl), filter(!𝒻, pl)
 end
 
-function load(rg::RowGroup, c::ColumnChunk)
-    @infiltrate
-    if length(children(rg.schema[c.schema_path])) > 0
-        error("column $(last(c.schema_path)) has a nested schema which is not yet supported by Parquet2.jl")
-    end
-    pl = [PageLoader(rg, c, i) for i ∈ 1:npages(c)]
+function load(c::Column)
+    pl = [PageLoader(c, i) for i ∈ 1:npages(c)]
     if isdictencoded(c)
         vs, rs = _split_dictionary_pages(pl)
         vs = vcat_check_single(load.(vs))
@@ -150,4 +146,4 @@ function load(rg::RowGroup, c::ColumnChunk)
         vcat_check_single(load.(pl))
     end
 end
-load(rg::RowGroup, n::Union{Integer,AbstractString}) = load(rg, ColumnChunk(rg, n))
+load(rg::RowGroup, n::Union{Integer,AbstractString}) = load(Column(rg, n))

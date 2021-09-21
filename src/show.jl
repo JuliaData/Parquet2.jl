@@ -13,7 +13,7 @@ end
 function Base.show(io::IO, t::ParquetTable)
     printstyled(io, "≔ ", color=:blue)
     print(io, typeof(t), " ")
-    show_nbytes(io, length(t))
+    show_nbytes(io, nbytes(t))
     isnrowsknown(t) && printstyled(io, " (", nrow(t), " rows)", color=:green)
     print(io, "\n")
     sch = Tables.schema(t)
@@ -24,10 +24,10 @@ function Base.show(io::IO, t::ParquetTable)
     end
 end
 
-function Base.show(io::IO, c::ColumnChunk)
+function Base.show(io::IO, c::Column)
     printstyled(io, "⫶ ", color=:blue)
     print(io, typeof(c), " ")
-    show_nbytes(io, length(c))
+    show_nbytes(io, nbytes(c))
     printstyled(io, " (", nvalues(c), " rows)", color=:green)
     print(io, "\n\t")
     if isempty(c.pages)

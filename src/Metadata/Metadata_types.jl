@@ -1585,12 +1585,12 @@ end
 meta(::Type{ColumnCryptoMetaData}) = __meta__ColumnCryptoMetaData
 
 
-mutable struct ColumnChunk <: Thrift.TMsg
+mutable struct Column <: Thrift.TMsg
   meta::ThriftMeta
   values::Dict{Symbol,Any}
   
-  function ColumnChunk(; kwargs...)
-    obj = new(__meta__ColumnChunk, Dict{Symbol,Any}())
+  function Column(; kwargs...)
+    obj = new(__meta__Column, Dict{Symbol,Any}())
     values = obj.values
     symdict = obj.meta.symdict
     for nv in kwargs
@@ -1602,9 +1602,9 @@ mutable struct ColumnChunk <: Thrift.TMsg
     Thrift.setdefaultproperties!(obj)
     obj
   end
-end # mutable struct ColumnChunk
+end # mutable struct Column
 
-const __meta__ColumnChunk = meta(ColumnChunk,
+const __meta__Column = meta(Column,
   Symbol[:file_path,:file_offset,:meta_data,:offset_index_offset,:offset_index_length,:column_index_offset,:column_index_length,:crypto_metadata,:encrypted_column_metadata],
   Type[String,Int64,ColumnMetaData,Int64,Int32,Int64,Int32,ColumnCryptoMetaData,Vector{UInt8}],
   Symbol[:file_path,:meta_data,:offset_index_offset,:offset_index_length,:column_index_offset,:column_index_length,:crypto_metadata,:encrypted_column_metadata],
@@ -1612,7 +1612,7 @@ const __meta__ColumnChunk = meta(ColumnChunk,
   Dict{Symbol,Any}()
 )
 
-function Base.getproperty(obj::ColumnChunk, name::Symbol)
+function Base.getproperty(obj::Column, name::Symbol)
   if name === :file_path
     return (obj.values[name])::String
   elseif name === :file_offset
@@ -1636,7 +1636,7 @@ function Base.getproperty(obj::ColumnChunk, name::Symbol)
   end
 end
 
-meta(::Type{ColumnChunk}) = __meta__ColumnChunk
+meta(::Type{Column}) = __meta__Column
 
 
 mutable struct RowGroup <: Thrift.TMsg
@@ -1660,7 +1660,7 @@ end # mutable struct RowGroup
 
 const __meta__RowGroup = meta(RowGroup,
   Symbol[:columns,:total_byte_size,:num_rows,:sorting_columns,:file_offset,:total_compressed_size,:ordinal],
-  Type[Vector{ColumnChunk},Int64,Int64,Vector{SortingColumn},Int64,Int64,Int16],
+  Type[Vector{Column},Int64,Int64,Vector{SortingColumn},Int64,Int64,Int16],
   Symbol[:sorting_columns,:file_offset,:total_compressed_size,:ordinal],
   Int[],
   Dict{Symbol,Any}()
@@ -1668,7 +1668,7 @@ const __meta__RowGroup = meta(RowGroup,
 
 function Base.getproperty(obj::RowGroup, name::Symbol)
   if name === :columns
-    return (obj.values[name])::Vector{ColumnChunk}
+    return (obj.values[name])::Vector{Column}
   elseif name === :total_byte_size
     return (obj.values[name])::Int64
   elseif name === :num_rows

@@ -23,7 +23,7 @@ function Dataset(fname::AbstractString;
     Dataset{typeof(f)}(fname, f, Dict{String,VectorFetcher}(), m, r, rgs, Dict{String,String}())
 end
 
-Base.length(ds::Dataset) = length(ds.main_fetcher)
+nbytes(ds::Dataset) = length(ds.main_fetcher)
 
 _min_parquet_size() = 2*length(MAGIC) + FOOTER_LENGTH
 
@@ -52,10 +52,19 @@ DataAPI.nrow(ds::Dataset) = sum(nrow, rowgroups(ds))
 
 RowGroup(ds::Dataset, n::Integer) = rowgroups(ds)[n]
 
-ColumnChunk(ds::Dataset, r::Integer, c::Union{Integer,AbstractString}) = ColumnChunk(RowGroup(ds, r), c)
+Base.length(ds::Dataset) = nrowgroups(ds)
+
+Base.getindex(ds::Dataset, n::Integer) = RowGroup(ds, n)
+
+function Base.iterate(ds::Dataset, n::Integer=1)
+    n > nrowgroups(ds) && return nothing
+    RowGroup(ds, n), n+1
+end
+
+Column(ds::Dataset, r::Integer, c::Union{Integer,AbstractString}) = Column(RowGroup(ds, r), c)
 
 function PageLoader(ds::Dataset, r::Integer, c::Union{Integer,AbstractString}, p::Integer=1)
-    PageLoader(ds.schema, ColumnChunk(ds, r, c), p)
+    PageLoader(ds.schema, Column(ds, r, c), p)
 end
 
 function load(ds::Dataset, n::Union{Integer,AbstractString})

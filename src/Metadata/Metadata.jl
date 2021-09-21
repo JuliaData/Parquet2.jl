@@ -59,7 +59,7 @@ export ColumnMetaData # struct
 export EncryptionWithFooterKey # struct
 export EncryptionWithColumnKey # struct
 export ColumnCryptoMetaData # struct
-export ColumnChunk # struct
+export Column # struct
 export RowGroup # struct
 export TypeDefinedOrder # struct
 export ColumnOrder # struct

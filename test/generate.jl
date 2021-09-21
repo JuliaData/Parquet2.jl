@@ -20,8 +20,14 @@ function maketest()
     df
 end
 
-function make_dict_test()
-    df = pandas.DataFrame(OrderedDict("wtf"=>collect(1:10)), dtype="category")
+function dict_encoding_wtf(fname="dictwtf.parq")
+    df = pandas.DataFrame(OrderedDict("wtf"=>1:82), dtype="category")
+    fastparquet.write(fname, df)
+    ds = Dataset(fname)
+    ld1 = PageLoader(RowGroup(ds,1), 1, 1)
+    @show load(ld1)
+    ld = PageLoader(RowGroup(ds, 1), 1, 2)
+    ds, ld
 end
 
 function save_dict_test(fname="dictwtf.parq", df=make_dict_test())
