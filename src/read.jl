@@ -120,6 +120,11 @@ convertvalue(pt::ParqTime, x) = Time(pt, x)
 # fixed-length strings will have trailing 0x00 bytes that should be omitted
 convertvalue(pt::ParqString, x::SVector{N,UInt8}) where {N} = rstrip(String(x), Char(0x00))
 
+# the following are to resolve method ambiguities
+convertvalue(::ParqDateTime, ::Missing) = missing
+convertvalue(::ParqDate, ::Missing) = missing
+convertvalue(::ParqTime, ::Missing) = missing
+
 _load_direct(pl::PageLoader) = BroadcastArray(x -> convertvalue(parqtype(pl), x), loadbits(pl))
 
 function load(pl::PageLoader)

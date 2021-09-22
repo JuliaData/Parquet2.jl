@@ -635,8 +635,10 @@ function RowGroup(r::SchemaNode, rg::Meta.RowGroup, f::Fetcher)
     idx = hasproperty(rg, :file_offset) ? rg.file_offset+1 : nothing
     cols = Column[Column(r, c, f) for c ∈ rg.columns]
     RowGroup(r, cols, rg.total_byte_size, rg.num_rows,
-             idx, thriftget(rg, :total_compressed_size, nothing),
-             thriftget(rg, :ordinal, nothing), f)
+             idx,
+             convertnothing(Int, thriftget(rg, :total_compressed_size, nothing)),
+             convertnothing(Int, thriftget(rg, :ordinal, nothing)),
+             f)
 end
 
 DataAPI.nrow(rg::RowGroup) = rg.nrows

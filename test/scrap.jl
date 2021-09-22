@@ -10,23 +10,3 @@ using Parquet2: nrowgroups
 
 includet("generate.jl")
 
-testload(name::AbstractString) = Dataset(testparq(name))
-
-function testload()
-    fs = readdir(testparqsdir())
-end
-
-testloadboth(str) = (pythontestload(str), testload(str))
-
-
-# comparing dictionaries... latter one works
-
-fname = "test-null.parquet"
-
-pd = pythontestload(fname)
-ds = testload(fname)
-
-fname1 = "test-null-dictionary.parquet"
-
-pd1 = pythontestload(fname1)
-ds1 = testload(fname1)

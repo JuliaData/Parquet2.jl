@@ -39,6 +39,14 @@ function thriftgetenum(t, x, s, d::Symbol)
     thriftenum(t, getproperty(x, s))
 end
 
+"""
+    convertnothing(𝒯, x)
+
+Converts to `𝒯`, unless `nothing`, in which case return `nothing`.  Useful for some thrift output.
+"""
+convertnothing(::Type{𝒯}, x) where {𝒯} = convert(𝒯, x)
+convertnothing(::Type, ::Nothing) = nothing
+
 readthrift(v::AbstractVector{UInt8}, ::Type{𝒯}) where {𝒯} = read(TCompactProtocol(TMemoryTransport(v)), 𝒯)
 readthrift(io::IO, ::Type{𝒯}) where {𝒯} = read(TCompactProtocol(TFileTransport(io)), 𝒯)
 

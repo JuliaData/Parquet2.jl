@@ -158,13 +158,12 @@ function readfixed(w::AbstractArray{UInt8}, ::Type{𝒯}, N::Integer, i::Integer
 end
 
 """
-    decodebitpacked(io, 𝒯, η, w)
+    decodebitpacked(io, 𝒯, η, w, ℓ=fld(8*cld(η, 8), w))
 
-Decode a run of bit-packed ata of length `η` bits and bit width `w` from `io`.
-`𝒯` is the type of the decoded values.
+Read `η` bits from `io` and decode bit-packed data of type `𝒯` with bit-width `w` and `ℓ` values.
 """
-function decodebitpacked(io::IO, ::Type{𝒯}, η::Integer, n::Integer, w::Integer) where {𝒯}
-    BitUnpackVector{𝒯}(read(io, cld(η, 8)), w, n)
+function decodebitpacked(io::IO, ::Type{𝒯}, η::Integer, w::Integer, ℓ::Integer=fld(8*cld(η, 8), w)) where {𝒯}
+    BitUnpackVector{𝒯}(read(io, cld(η, 8)), w, ℓ)
 end
 
 """
@@ -175,8 +174,25 @@ Decode a single run of `η` run-length-encoded values from `io` with bit width `
 """
 decoderle1(io::IO, ::Type{𝒯}, w::Integer, η::Integer) where {𝒯} = Fill(readfixed(io, 𝒯, cld(w, 8)), η)
 
+#====================================================================================================
+       NOTE:
+
+`decodehybrid` is pretty tricky because it is very difficult to determine how many bytes to read
+for each run.  In principle the spec allows for arbitrarily many separate bit-packed runs but
+it seems unlikely that these will ever occur.  In the bit-packed case, the number of values
+is stored in multiples of 8.
+
+There are several tricks here to make this (hopefully) reliatable.  They may not all be necessary
+but it seems worth the tiny cost in performance
+- Check if hit eof
+- Check if the number of values read excedes the number of values indicated by metadata
+- Check if we have surpassed the number of bytes read by metadata
+- Make sure `h` (which gives number of values to read in a run) gives `0`.  If it does,
+    it's likely an indiation that we hit padding. This shouldn't happen.
+====================================================================================================#
+
 """
-    decodehybrid(io::IO, 𝒯, w=8, ℓ=-1; nbytes=Int(read(io, UInt32)))
+    decodehybrid(io::IO, 𝒯, w, ℓ; nbytes=Int(read(io, UInt32)))
 
 Decode an array of element type `𝒯` from `io` according to parquet's run-length-encoded/bit-packed
 hybrid encoding scheme as described
@@ -185,26 +201,32 @@ hybrid encoding scheme as described
 ## Arguments
 - `𝒯`: the element type of the decoded array.
 - `io`: the IO stream to read from.
-- `ℓ`: the number of values in the resulting array.  Only used if the encoded data is bit-packed.
 - `w`: the width (in bits) of elements read from either the run-length or bit-pack encoding.
+- `ℓ`: the number of values in the resulting array.
 - `nbytes`: the total number of bytes of the hybrid encoded data, excluding this number.  By default,
     this contained in the first 4 bytes of the encoding.
 """
 function decodehybrid(io::IO, ::Type{𝒯},
-                      w::Integer=8, ℓ::Integer=-1;
+                      w::Integer, ℓ::Integer;
                       nbytes::Integer=Int(read(io, UInt32)),
                      ) where {𝒯}
     p₀ = position(io)
     vs = []
-    while !eof(io) && position(io) - p₀ < nbytes
+    λ = 0  # number of values read so far
+    while !eof(io) && λ < ℓ && position(io) - p₀ < nbytes
         h = Int(leb128decode(UInt32, io))
+        h == 0 && break  # shouldn't happen, but maybe if you hit padding
         if iseven(h)
-            push!(vs, decoderle1(io, 𝒯, w, h >> 1))
+            v = decoderle1(io, 𝒯, w, h >> 1)
+            λ += length(v)
+            push!(vs, v)
         else
-            # we pass the number of bits to read, which is converted in decodebitpacked
-            # to the number of bytes read (for consisntecy with decoderle1)
-            # the factor of 8 is part of the format
-            push!(vs, decodebitpacked(io, 𝒯, 8w*(h >> 1), ℓ, w))
+            h = h >> 1
+            # this gives the number of bits to read; the factor of 8 is part of the spec
+            η = 8h*w
+            v = decodebitpacked(io, 𝒯, η, w, min(ℓ, 8h))
+            λ += length(v)
+            push!(vs, v)
         end
     end
     # return types seem reasonable, but this still makes me a little nervous...
