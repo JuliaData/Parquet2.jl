@@ -1,4 +1,5 @@
 
+# element type of byte arrays in parquet columns
 const ByteArrayView = SubArray{UInt8,1,Vector{UInt8},Tuple{UnitRange{Int64}},true}
 
 function _loadbitsnullable(::Type{𝒯}, w::AbstractVector{𝒯}, r::AbstractVector{<:Integer}) where {𝒯}
@@ -56,7 +57,9 @@ end
 
 function loadbitsplain(::Type{𝒯}, pl::PageLoader, ::Nothing=nothing) where {𝒯}
     n = nvalues(pl)
-    if isbitstype(𝒯)
+    if parqbasetype(pl) isa ParqBool  # they special cased this for some reason
+        BitUnpackVector{Bool}(view(pl), 1, n)
+    elseif isbitstype(𝒯)
         reinterpret(𝒯, view(view(pl), 1:(n*sizeof(𝒯))))
     else
         _load_byte_arrays(view(pl), n)
@@ -66,8 +69,14 @@ loadbitsplain(pl::PageLoader, ::Nothing=nothing) = loadbitsplain(juliabasetype(p
 
 function loadbitsplain(::Type{𝒯}, pl::PageLoader, r::AbstractVector{<:Integer}) where {𝒯}
     v = view(pl)
-    # note that the page may contain padding, so it's not sufficient to determine length of view
-    u = isbitstype(𝒯) ? reinterpret(𝒯, view(v, 1:(pl.n_non_null*sizeof(𝒯)))) : v
+    u = if parqbasetype(pl) isa ParqBool  # they special cased this for some reason
+        BitUnpackVector{Bool}(view(pl), 1, nvalues(pl))
+    elseif isbitstype(𝒯)
+        # note that the page may contain padding, so it's not sufficient to determine length of view
+        reinterpret(𝒯, view(v, 1:(pl.n_non_null*sizeof(𝒯))))
+    else
+        v
+    end
     _loadbitsnullable(𝒯, u, r)
 end
 loadbitsplain(pl::PageLoader, r::AbstractVector) = loadbitsplain(juliabasetype(pl), pl, r)
@@ -136,7 +145,7 @@ for PT ∈ (:ParqDateTime, :ParqDate, :ParqTime)
 end
 
 # it's important to give eltype here because sometimes BroadcastArray gives up
-function _load_direct(pl::PageLoader) 
+function _load_direct(pl::PageLoader)
     # StaticArrays does scary shit with conversions
     if juliatype(pl) <: StaticArray
         BroadcastArray(x -> convertvalue(parqtype(pl), x), loadbits(pl))

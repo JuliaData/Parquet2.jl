@@ -17,7 +17,6 @@ const pydatetime = pyimport("datetime")
 
 filename(s::Symbol) = joinpath(@__DIR__,"data",string(s)*".parq")
 
-#TODO: add Date to this!
 function standard_test_dataframe(N::Integer=500)
     a, b = divrem(N, 3)
     dct = OrderedDict("floats"=>collect(range(0.0, 1.0, length=N)),
@@ -27,8 +26,6 @@ function standard_test_dataframe(N::Integer=500)
                       "strings_missing"=>["what up"; nothing; repeat(["what up"], N-2)],
                       "timestamp"=>DateTime(1970,1,1) .+ Minute.(1:N),
                       "timestamp_missing"=>[DateTime(1970,1,1); nothing; DateTime(1970,1,1) .- Second.(3:N)],
-                      "dates"=>[pydatetime.date(1990,1,1)+pydatetime.timedelta(days=i) for i ∈ 1:N],
-                      "times_of_day"=>Time(0) .+ Microsecond.(1:N),
                      )
     # should partition on the below column when writing
     vc = pandas.Series([repeat([1], a); repeat([2], a); repeat([3], a+b)]; dtype="category")
@@ -56,12 +53,13 @@ function save_extra_types_fastparquet()
     set!(df, "bsons", make_json_dicts())
     set!(df, "jvm_timestamps", [DateTime(2022,3,8) + Day(i) + Minute(1) for i ∈ 0:4])
     set!(df, "fixed_strings", ["a", "ab", "abc", "abcd", "abcde"])
+    set!(df, "bools", [false, true, true, false, true])
     fastparquet.write(filename(:extra_types_fastparquet), df,
                       times="int96",
                       # it doesn't actually make these strings for some reason, but they are still
                       # fixed arrays
                       fixed_text=Dict("fixed_strings"=>5),
-                      object_encoding=Dict("jsons"=>"json", "bsons"=>"bson")
+                      object_encoding=Dict("jsons"=>"json", "bsons"=>"bson", "bools"=>"bool")
                      )
 end
 
