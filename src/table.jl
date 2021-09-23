@@ -43,9 +43,12 @@ parqtype(t::Select, n::Union{Integer,AbstractString}) = parqtype(t.table, get_co
 juliatype(t::ParquetTable, n::Union{Integer,AbstractString}) = juliatype(SchemaNode(t, n))
 juliatype(t::Select, n::Union{Integer,AbstractString}) = juliatype(t.table, get_column_name(t, n))
 
-juliatypes(t::ParquetTable) = [juliatype(t, n) for n ∈ 1:ncol(t)]
+juliamissingtype(t::ParquetTable, n::Union{Integer,AbstractString}) = juliamissingtype(SchemaNode(t, n))
+juliamissingtype(t::Select, n::Union{Integer,AbstractString}) = juliamissingtype(t.table, get_column_name(t, n))
 
-coltypes(t::ParquetTable) = [juliatype(n) for n ∈ column_schema_nodes(ds)]
+juliatypes(t::ParquetTable) = [juliamissingtype(t, n) for n ∈ 1:ncol(t)]
+
+coltypes(t::ParquetTable) = [juliamissingtype(n) for n ∈ column_schema_nodes(ds)]
 
 Tables.istable(::ParquetTable) = true
 

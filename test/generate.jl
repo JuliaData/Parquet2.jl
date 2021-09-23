@@ -1,21 +1,23 @@
-using PyCall, Dates, DataFrames, Random, BenchmarkTools, OrderedCollections
+using PyCall, Dates, UUIDs, DataFrames, Random, BenchmarkTools, OrderedCollections, JSON3, LightBSON
 using Parquet2
-
-#TODO: this is not going to stay as a test dependency
-import Parquet
 
 
 const pynone = pybuiltin("None")
+
 const fastparquet = pyimport("fastparquet")
 const pandas = pyimport("pandas")
 const pyarrow = pyimport("pyarrow")
 const pyarrowq = pyimport("pyarrow.parquet")
 
-const FILENAMES = Dict(:std_fastparquet=>joinpath(@__DIR__,"data","std_fastparquet.parq"),
-                       :std_pyarrow=>joinpath(@__DIR__,"data","std_pyarrow.parq"),
-                      )
+# these are Python stdlibs so they should always be present
+const pyuuid = pyimport("uuid")
+const pydecimal = pyimport("decimal")
+const pydatetime = pyimport("datetime")
 
 
+filename(s::Symbol) = joinpath(@__DIR__,"data",string(s)*".parq")
+
+#TODO: add Date to this!
 function standard_test_dataframe(N::Integer=500)
     a, b = divrem(N, 3)
     dct = OrderedDict("floats"=>collect(range(0.0, 1.0, length=N)),
@@ -25,6 +27,8 @@ function standard_test_dataframe(N::Integer=500)
                       "strings_missing"=>["what up"; nothing; repeat(["what up"], N-2)],
                       "timestamp"=>DateTime(1970,1,1) .+ Minute.(1:N),
                       "timestamp_missing"=>[DateTime(1970,1,1); nothing; DateTime(1970,1,1) .- Second.(3:N)],
+                      "dates"=>[pydatetime.date(1990,1,1)+pydatetime.timedelta(days=i) for i ∈ 1:N],
+                      "times_of_day"=>Time(0) .+ Microsecond.(1:N),
                      )
     # should partition on the below column when writing
     vc = pandas.Series([repeat([1], a); repeat([2], a); repeat([3], a+b)]; dtype="category")
@@ -35,16 +39,40 @@ function standard_test_dataframe(N::Integer=500)
     df
 end
 
+make_json_dicts() = repeat([Dict("a"=>1, "b"=>[1, "kirk"], "c"=>Dict("name"=>"chekov", "rank"=>100))], 5)
+
 function save_standard_test_fastparquet(df=standard_test_dataframe())
-    fastparquet.write(FILENAMES[:std_fastparquet], df)
+    fastparquet.write(filename(:std_fastparquet), df)
 end
 
-#TODO: even fastparquet can't read pyarrow output! schema is different somehow
 function save_standard_test_pyarrow(df=standard_test_dataframe())
-    pyarrowq.write_table(pyarrow.Table.from_pandas(df), FILENAMES[:std_pyarrow], row_group_size=df.shape[1]÷2,
+    pyarrowq.write_table(pyarrow.Table.from_pandas(df), filename(:std_pyarrow), row_group_size=df.shape[1]÷2,
                          version="2.0")
 end
 
-pyload(file::Symbol) = fastparquet.ParquetFile(FILENAMES[file]).to_pandas()
+function save_extra_types_fastparquet()
+    df = pandas.DataFrame()
+    set!(df, "jsons", make_json_dicts())
+    set!(df, "bsons", make_json_dicts())
+    set!(df, "jvm_timestamps", [DateTime(2022,3,8) + Day(i) + Minute(1) for i ∈ 0:4])
+    set!(df, "fixed_strings", ["a", "ab", "abc", "abcd", "abcde"])
+    fastparquet.write(filename(:extra_types_fastparquet), df,
+                      times="int96",
+                      # it doesn't actually make these strings for some reason, but they are still
+                      # fixed arrays
+                      fixed_text=Dict("fixed_strings"=>5),
+                      object_encoding=Dict("jsons"=>"json", "bsons"=>"bson")
+                     )
+end
 
-testload(file::Symbol) = Parquet2.Dataset(FILENAMES[file])
+function save_extra_types_pyarrow()
+    df = pandas.DataFrame()
+    set!(df, "decimals", pydecimal.Decimal.(["1.0", "2.1", "3.2", "4.3", "5.4"]))
+    set!(df, "dates", [Date(1990,1,i) for i ∈ 1:5])
+    set!(df, "times_of_day", [pydatetime.time(i) for i ∈ 1:5])
+    pyarrowq.write_table(pyarrow.Table.from_pandas(df), filename(:extra_types_pyarrow), version="2.0")
+end
+
+pyload(file::Symbol) = fastparquet.ParquetFile(filename(file)).to_pandas()
+
+testload(file::Symbol) = Parquet2.Dataset(filename(file))

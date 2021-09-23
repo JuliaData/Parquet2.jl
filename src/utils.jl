@@ -78,6 +78,21 @@ If `vs` has more than one element, return a lazily concatenated array, otherwise
 """
 vcat_check_single(vs) = length(vs) == 1 ? first(vs) : Vcat(vs...)
 
+"""
+    concat_integer(v::AbstractVector)
+
+Compute a 64 bit integer by concatenating the bits in `v`.
+"""
+function concat_integer(v::AbstractVector)
+    length(v) > 8 && (v = @view v[(end-7):end])
+    o = Int64(0)
+    for (i, x) ∈ enumerate(v)
+        x = Int64(x)
+        o = o | x
+    end
+    o
+end
+
 
 """
     PooledVector <: AbstractVector

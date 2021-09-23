@@ -2,6 +2,7 @@
 BitIntegers.@define_integers 96
 
 
+# this was doing mysterious things when unsafe_, so it'll have to be slow for now
 """
     decompose(x::UInt96)
 
@@ -11,16 +12,14 @@ the legacy 96-bit timestamps are stored.
 """
 function decompose(x::UInt96)
     r = Ref(x)
-    GC.@preserve r begin
+    GC.@preserve x begin
         ϖ = pointer_from_objref(r)
         a = unsafe_load(convert(Ptr{UInt64}, ϖ))
-        b = unsafe_load(convert(Ptr{UInt32}, ϖ), 9)
+        b = unsafe_load(convert(Ptr{UInt32}, ϖ)+8)
     end
     a, b
 end
 
-
-# TODO: obviously these are not nearly done
 
 abstract type ParquetType end
 
@@ -82,10 +81,11 @@ struct ParqDecimal <: ParquetLogicalType
 end
 juliatype(::ParqDecimal)::Type{Dec64} = Dec64
 
-ParqDecimal(t::Meta.DecimalType) = ParqDecimal(t.scale, t.precision)
+ParqDecimal(t::Meta.DecimalType) = ParqDecimal(-t.scale, t.precision)
 
-#NOTE: we don't yet support arbitrary precision decimals
+# we don't yet support arbitrary precision decimals
 DecFP.Dec64(pd::ParqDecimal, x::Real) = Dec64(sign(x), x, pd.scale)
+DecFP.Dec64(pd::ParqDecimal, x::SVector) = Dec64(pd, concat_integer(x))
 
 struct ParqString <: ParquetLogicalType end
 juliatype(::ParqString)::Type{String} = String
@@ -103,7 +103,7 @@ struct ParqJSON <: ParquetLogicalType end
 juliatype(::ParqJSON) = AbstractDict{Symbol,Any}
 
 struct ParqBSON <: ParquetLogicalType end
-juliatype(::ParqBSON) = AbstractDict{Symbol,Any}
+juliatype(::ParqBSON) = AbstractDict{String,Any}
 
 Dates.Date(pd::ParqDate, x) = Date(1970,1,1) + Day(x)
 
@@ -151,7 +151,7 @@ Dates.DateTime(pdt::ParqDateTime, x) = unix2datetime(fld(x, 10^(-pdt.exponent)))
 
 function Dates.DateTime(pdt::ParqDateTime, x::UInt96)
     a, b = decompose(x)
-    d = Date(1970,1,1) + Day(b)
+    d = Date(1970,1,1) - Day(2440588) + Day(b)  # who the fuck knows
     t = Time(0) + Nanosecond(a)
     DateTime(d, t)
 end
@@ -333,6 +333,8 @@ parqtype(s::SchemaNode) = s.type
 
 juliatype(s::SchemaNode) = juliatype(parqtype(s))
 
+juliamissingtype(s::SchemaNode) = s.hasnulls ? Union{Missing,juliatype(s)} : juliatype(s)
+
 function SchemaNode(ss::AbstractVector{<:Meta.SchemaElement}, i::Integer=1;
                     support_legacy::Bool=true)
     s = ss[i]
@@ -365,6 +367,36 @@ function maxdeflevel(r::SchemaNode, p::AbstractVector{<:AbstractString})
     length(p) ≤ 1 ? l : (l + maxdeflevel(r, p[1:(end-1)]))
 end
 
+
+"""
+    ColumnStatistics
+
+A data structure for storing the statistics for a parquet column.
+"""
+struct ColumnStatistics{𝒯}
+    min::Union{𝒯,Nothing}
+    max::Union{𝒯,Nothing}
+    n_null::Union{Int,Nothing}
+    n_distinct::Union{Int,Nothing}
+end
+
+Base.minimum(s::ColumnStatistics) = s.min
+Base.maximum(s::ColumnStatistics) = s.max
+
+has_any_statistics(cs::ColumnStatistics) = !all(isnothing, (cs.min, cs.max, cs.n_null, cs.n_distinct))
+
+function ColumnStatistics(t::ParquetType, c::Meta.Column)
+    𝒯 = juliatype(t)
+    st = thriftget(c, :statistics, nothing)
+    isnothing(st) && return ColumnStatistics{𝒯}(nothing, nothing, nothing, nothing)
+    mn = thriftget(c, :min_value, nothing)
+    isnothing(mn) && (mn = thriftget(c, :min, nothing))
+    isnothing(mn) || (mn = reinterpret(𝒯, mn)[1])
+    mx = thriftget(c, :max_value, nothing)
+    isnothing(mx) && (mx = thriftget(c, :max, nothing))
+    isnothing(mx) || (mx = reinterpret(𝒯, mx)[1])
+    ColumnStatistics{𝒯}(mn, mx, thriftget(c, :null_count, nothing), thriftget(c, :distinct_count, nothing))
+end
 
 abstract type PageHeader end
 
@@ -467,6 +499,7 @@ struct Column{𝒯<:ParquetType,𝒮<:ParquetBitsType,ℱ<:Fetcher}
     data_page_offset::Int
     index_page_offset::Union{Int,Nothing}
     dict_page_offset::Union{Int,Nothing}
+    statistics::ColumnStatistics
     pages::Vector{Page}
     compressor::Function
     decompressor::Function
@@ -491,6 +524,10 @@ parqbasetype(col::Column) = col.basetype
 
 juliatype(col::Column) = juliatype(parqtype(col))
 juliabasetype(col::Column) = juliatype(parqbasetype(col))
+
+function juliamissingtype(col::Column)
+    col.node.hasnulls ? Union{Missing,juliatype(col)} : juliatype(col)
+end
 
 nvalues(col::Column) = col.n
 
@@ -521,13 +558,14 @@ function Column(r::SchemaNode, c::Meta.Column, f::Fetcher)
     cmp = getcompressor(m.codec)
     dcmp = getdecompressor(m.codec)
     Column{typeof(n.type),typeof(t),typeof(f)}(n.type, t, thriftget(c, :file_path, ""), schp, r, n,
-                                                    initial_page_offset(c)+1, m.num_values,
-                                                    m.total_uncompressed_size,
-                                                    m.total_compressed_size,
-                                                    meta, m.data_page_offset,
-                                                    thriftget(m, :index_page_offset, nothing),
-                                                    thriftget(m, :dict_page_offset, nothing),
-                                                    Page[], cmp, dcmp, f)
+                                               initial_page_offset(c)+1, m.num_values,
+                                               m.total_uncompressed_size,
+                                               m.total_compressed_size,
+                                               meta, m.data_page_offset,
+                                               thriftget(m, :index_page_offset, nothing),
+                                               thriftget(m, :dict_page_offset, nothing),
+                                               ColumnStatistics(n.type, c),
+                                               Page[], cmp, dcmp, f)
 end
 
 struct PageIterator
@@ -608,6 +646,8 @@ parqbasetype(pl::PageLoader) = parqbasetype(pl.column)
 juliabasetype(pl::PageLoader) = juliabasetype(pl.column)
 
 juliatype(pl::PageLoader) = juliatype(pl.column)
+
+juliamissingtype(pl::PageLoader) = juliamissingtype(pl.column)
 
 nvalues(pl::PageLoader) = nvalues(pl.page)
 

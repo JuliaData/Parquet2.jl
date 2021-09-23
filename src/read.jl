@@ -109,7 +109,6 @@ function loadbits(pl::PageLoader)
 end
 
 
-#TODO: obviously not done with these yet...
 convertvalue(::ParquetType, ::Missing) = missing
 convertvalue(pt::ParquetType, x) where {𝒯} = convert(juliatype(pt), x)
 convertvalue(::ParqString, x::AbstractVector{UInt8}) = String(x)
@@ -119,13 +118,33 @@ convertvalue(pt::ParqDate, x) = Date(pt, x)
 convertvalue(pt::ParqTime, x) = Time(pt, x)
 # fixed-length strings will have trailing 0x00 bytes that should be omitted
 convertvalue(pt::ParqString, x::SVector{N,UInt8}) where {N} = rstrip(String(x), Char(0x00))
+convertvalue(pt::ParqDecimal, x::Integer) = Dec64(pt, x)
+convertvalue(pt::ParqDecimal, x::StaticArray) = Dec64(pt, x)
+
+# ensure this doesn't try to do something crazy
+convertvalue(pt::ParqFixedByteArray, v::StaticArray) = v
+
+convertvalue(::ParqJSON, x::AbstractVector{UInt8}) = JSON3.read(x)
+convertvalue(pt::ParqJSON, x::AbstractString) = convertvalue(pt, codeunits(x))
+
+# unfortunately LightBSON requires us to make this into a regular Vector
+convertvalue(::ParqBSON, x::AbstractVector{UInt8}) = bson_read(Vector(x))
 
 # the following are to resolve method ambiguities
-convertvalue(::ParqDateTime, ::Missing) = missing
-convertvalue(::ParqDate, ::Missing) = missing
-convertvalue(::ParqTime, ::Missing) = missing
+for PT ∈ (:ParqDateTime, :ParqDate, :ParqTime)
+    @eval convertvalue(::$PT, ::Missing) = missing
+end
 
-_load_direct(pl::PageLoader) = BroadcastArray(x -> convertvalue(parqtype(pl), x), loadbits(pl))
+# it's important to give eltype here because sometimes BroadcastArray gives up
+function _load_direct(pl::PageLoader) 
+    # StaticArrays does scary shit with conversions
+    if juliatype(pl) <: StaticArray
+        BroadcastArray(x -> convertvalue(parqtype(pl), x), loadbits(pl))
+    else
+        # need this type assertion; sometimes type inference from BroadcastArray gives up
+        BroadcastArray{juliamissingtype(pl)}(x -> convertvalue(parqtype(pl), x), loadbits(pl))
+    end
+end
 
 function load(pl::PageLoader)
     if isdictencoded(pl)
@@ -140,9 +159,30 @@ function _split_dictionary_pages(pl)
     filter(𝒻, pl), filter(!𝒻, pl)
 end
 
+struct VectorWithStatistics{𝒯,𝒱<:AbstractVector{𝒯}} <: AbstractVector{𝒯}
+    statistics::ColumnStatistics  # for now this is not fully typed in case of nulls
+    data::𝒱
+
+    VectorWithStatistics(stats::ColumnStatistics, v::AbstractVector) = new{eltype(v),typeof(v)}(stats, v)
+end
+
+Base.size(v::VectorWithStatistics) = size(v.data)
+
+Base.getindex(v::VectorWithStatistics, i::Int) = v.data[i]::eltype(v)
+
+Base.IndexStyle(::Type{<:VectorWithStatistics}) = IndexLinear()
+
+Base.minimum(v::VectorWithStatistics) = v.statistics.min ≡ nothing ? minimum(v) : v.statistics.min
+Base.maximum(v::VectorWithStatistics) = v.statistics.max ≡ nothing ? maximum(v) : v.statistics.max
+
+function Base.count(::typeof(ismissing), v::VectorWithStatistics)
+    v.statistics.n_null ≡ nothing ? count(ismissing, v) : v.statistics.n_null
+end
+Base.count(::typeof(!ismissing), v::VectorWithStatistics) = length(v) - count(ismissing, v)
+
 function load(c::Column)
     pl = [PageLoader(c, i) for i ∈ 1:npages(c)]
-    if isdictencoded(c)
+    o = if isdictencoded(c)
         vs, rs = _split_dictionary_pages(pl)
         vs = vcat_check_single(load.(vs))
         rs = vcat_check_single(load.(rs))
@@ -150,5 +190,7 @@ function load(c::Column)
     else
         vcat_check_single(load.(pl))
     end
+    has_any_statistics(c.statistics) && (o = VectorWithStatistics(c.statistics, o))
+    o
 end
 load(rg::RowGroup, n::Union{Integer,AbstractString}) = load(Column(rg, n))
