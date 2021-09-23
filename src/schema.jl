@@ -2,7 +2,6 @@
 BitIntegers.@define_integers 96
 
 
-# this was doing mysterious things when unsafe_, so it'll have to be slow for now
 """
     decompose(x::UInt96)
 
