@@ -494,7 +494,7 @@ struct Column{𝒯<:ParquetType,𝒮<:ParquetBitsType,ℱ<:Fetcher}
     n::Int  # number of values
     ℓ::Int  # size in bytes
     compressed_ℓ::Int
-    metadata::Dict{String,String}
+    metadata::Dict{String,Any}
     data_page_offset::Int
     index_page_offset::Union{Int,Nothing}
     dict_page_offset::Union{Int,Nothing}
@@ -548,12 +548,15 @@ function initial_page_offset(c::Meta.Column)
     o
 end
 
+metadata(col::Column) = col.metadata
+metadata(col::Column, k::AbstractString) = metadata(col)[k]
+
 function Column(r::SchemaNode, c::Meta.Column, f::Fetcher)
     m = c.meta_data
     schp = m.path_in_schema
     n = r[schp]
     t = parqbasetype(m._type, n.elsize)
-    meta = hasproperty(m, :key_value_metadata) ? Dict(m.key_value_metadata) : Dict{String,String}()
+    meta = unpack_thrift_metadata(m)
     cmp = getcompressor(m.codec)
     dcmp = getdecompressor(m.codec)
     Column{typeof(n.type),typeof(t),typeof(f)}(n.type, t, thriftget(c, :file_path, ""), schp, r, n,

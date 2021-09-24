@@ -1,4 +1,4 @@
-using Parquet2, Tables
+using Parquet2, Tables, FilePathsBase
 using QuickMenus
 
 using Parquet2: Dataset, SchemaNode, PageIterator, Column, Page, PageLoader, RowGroup
@@ -10,3 +10,4 @@ using Parquet2: nrowgroups
 
 includet("generate.jl")
 
+ds = Dataset(joinpath(@__DIR__,"data","hive_fastparquet.parq","_metadata"))

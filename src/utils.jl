@@ -39,6 +39,28 @@ function thriftgetenum(t, x, s, d::Symbol)
     thriftenum(t, getproperty(x, s))
 end
 
+# this is a little dubious but JSON metadata is very common so what the hell
+function _try_json_parse(str::AbstractString)
+    try
+        JSON3.read(str)
+    catch e
+        e isa ArgumentError || rethrow(e)
+        str
+    end
+end
+
+"""
+    unpack_thrift_metadata(obj)
+
+Unpack the metadata stored in the `key_value_metadata` field of a thrift object.  This attempts to
+parse values as JSON's since this is a common practice.
+"""
+function unpack_thrift_metadata(obj)
+    kv = thriftget(obj, :key_value_metadata, nothing)
+    isnothing(kv) && return Dict{String,Any}()
+    Dict{String,Any}(κ.key=>_try_json_parse(thriftget(κ, :value, nothing)) for κ ∈ kv)
+end
+
 """
     convertnothing(𝒯, x)
 

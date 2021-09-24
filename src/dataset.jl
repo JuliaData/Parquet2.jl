@@ -6,7 +6,7 @@ struct Dataset{ℱ<:Fetcher} <: ParquetTable
     meta_orig::Meta.FileMetaData
     schema::SchemaNode
     row_groups::Vector{RowGroup}
-    metadata::Dict{String,String}
+    metadata::Dict{String,Any}
 end
 
 #TODO: this is of course very temporary
@@ -20,7 +20,7 @@ function Dataset(fname::AbstractString;
     m = readmeta(f)
     r = SchemaNode(m.schema; support_legacy)
     rgs = RowGroup.((r,), m.row_groups, (f,))
-    Dataset{typeof(f)}(fname, f, Dict{String,VectorFetcher}(), m, r, rgs, Dict{String,String}())
+    Dataset{typeof(f)}(fname, f, Dict{String,VectorFetcher}(), m, r, rgs, unpack_thrift_metadata(m))
 end
 
 nbytes(ds::Dataset) = length(ds.main_fetcher)
@@ -43,6 +43,9 @@ function readmeta(f::Fetcher)
     @debug("read parquet Dataset metadata")
     m
 end
+
+metadata(ds::Dataset) = ds.metadata
+metadata(ds::Dataset, k::AbstractString) = metadata(ds)[k]
 
 rowgroups(ds::Dataset) = ds.row_groups
 

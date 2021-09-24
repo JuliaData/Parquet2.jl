@@ -14,8 +14,8 @@ const pyuuid = pyimport("uuid")
 const pydecimal = pyimport("decimal")
 const pydatetime = pyimport("datetime")
 
-
-filename(s::Symbol) = joinpath(@__DIR__,"data",string(s)*".parq")
+# this name so as not to conflict with FilePaths.filename
+testfilename(s::Symbol) = joinpath(@__DIR__,"data",string(s)*".parq")
 
 function standard_test_dataframe(N::Integer=500)
     a, b = divrem(N, 3)
@@ -39,11 +39,11 @@ end
 make_json_dicts() = repeat([Dict("a"=>1, "b"=>[1, "kirk"], "c"=>Dict("name"=>"chekov", "rank"=>100))], 5)
 
 function save_standard_test_fastparquet(df=standard_test_dataframe())
-    fastparquet.write(filename(:std_fastparquet), df)
+    fastparquet.write(testfilename(:std_fastparquet), df)
 end
 
 function save_standard_test_pyarrow(df=standard_test_dataframe())
-    pyarrowq.write_table(pyarrow.Table.from_pandas(df), filename(:std_pyarrow), row_group_size=df.shape[1]÷2,
+    pyarrowq.write_table(pyarrow.Table.from_pandas(df), testfilename(:std_pyarrow), row_group_size=df.shape[1]÷2,
                          version="2.0")
 end
 
@@ -54,7 +54,7 @@ function save_extra_types_fastparquet()
     set!(df, "jvm_timestamps", [DateTime(2022,3,8) + Day(i) + Minute(1) for i ∈ 0:4])
     set!(df, "fixed_strings", ["a", "ab", "abc", "abcd", "abcde"])
     set!(df, "bools", [false, true, true, false, true])
-    fastparquet.write(filename(:extra_types_fastparquet), df,
+    fastparquet.write(testfilename(:extra_types_fastparquet), df,
                       times="int96",
                       # it doesn't actually make these strings for some reason, but they are still
                       # fixed arrays
@@ -68,9 +68,24 @@ function save_extra_types_pyarrow()
     set!(df, "decimals", pydecimal.Decimal.(["1.0", "2.1", "3.2", "4.3", "5.4"]))
     set!(df, "dates", [Date(1990,1,i) for i ∈ 1:5])
     set!(df, "times_of_day", [pydatetime.time(i) for i ∈ 1:5])
-    pyarrowq.write_table(pyarrow.Table.from_pandas(df), filename(:extra_types_pyarrow), version="2.0")
+    pyarrowq.write_table(pyarrow.Table.from_pandas(df), testfilename(:extra_types_pyarrow), version="2.0")
 end
 
-pyload(file::Symbol) = fastparquet.ParquetFile(filename(file)).to_pandas()
+function save_hive_fastparquet()
+    # if you don't delete it might get bizarre mixed thing
+    rm(testfilename(:hive_fastparquet), recursive=true, force=true)
+    df = pandas.DataFrame()
+    set!(df, "A", [1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3])
+    set!(df, "B", [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6])
+    set!(df, "data1", 1.0:12.0)
+    set!(df, "data2", [1:11; nothing])
+    fastparquet.write(testfilename(:hive_fastparquet), df,
+                      file_scheme="hive",
+                      partition_on=["A"],
+                     )
+end
 
-testload(file::Symbol) = Parquet2.Dataset(filename(file))
+
+pyload(file::Symbol) = fastparquet.ParquetFile(testfilename(file)).to_pandas()
+
+testload(file::Symbol) = Parquet2.Dataset(testfilename(file))
