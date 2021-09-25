@@ -26,6 +26,7 @@ function standard_test_dataframe(N::Integer=500)
                       "strings_missing"=>["what up"; nothing; repeat(["what up"], N-2)],
                       "timestamp"=>DateTime(1970,1,1) .+ Minute.(1:N),
                       "timestamp_missing"=>[DateTime(1970,1,1); nothing; DateTime(1970,1,1) .- Second.(3:N)],
+                      "missings"=>fill(pynone, N),
                      )
     # should partition on the below column when writing
     vc = pandas.Series([repeat([1], a); repeat([2], a); repeat([3], a+b)]; dtype="category")

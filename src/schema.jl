@@ -155,8 +155,9 @@ function Dates.DateTime(pdt::ParqDateTime, x::UInt96)
     DateTime(d, t)
 end
 
-struct ParqMissingType <: ParquetLogicalType end
-juliatype(::ParqMissingType)::Type{Missing} = Missing
+# note that these have a normal base type but it doesn't matter which
+struct ParqMissing <: ParquetLogicalType end
+juliatype(::ParqMissing)::Type{Missing} = Missing
 
 struct ParqUUID <: ParquetLogicalType end
 juliatype(::ParqUUID)::Type{UUID} = UUID
@@ -281,7 +282,7 @@ function parqtype(s::Meta.SchemaElement;
     elseif t isa Meta.TimestampType
         ParqDateTime(t)
     elseif t isa Meta.NullType
-        ParqMissingType()
+        ParqMissing()
     elseif t isa Meta.UUIDType
         ParqUUID()
     else

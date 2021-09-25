@@ -156,7 +156,9 @@ function _load_direct(pl::PageLoader)
 end
 
 function load(pl::PageLoader)
-    if isdictencoded(pl)
+    if parqtype(pl) isa ParqMissing
+        Fill(missing, nvalues(pl))
+    elseif isdictencoded(pl)
         pl.page.header isa DictionaryPageHeader ? _load_direct(pl) : loadbits(pl)
     else
         _load_direct(pl)
