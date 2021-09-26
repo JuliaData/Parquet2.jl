@@ -77,12 +77,12 @@ function save_hive_fastparquet()
     rm(testfilename(:hive_fastparquet), recursive=true, force=true)
     df = pandas.DataFrame()
     set!(df, "A", [1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3])
-    set!(df, "B", [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6])
+    set!(df, "B", [fill("alpha", 8); fill("beta", 4)])
     set!(df, "data1", 1.0:12.0)
     set!(df, "data2", [1:11; nothing])
     fastparquet.write(testfilename(:hive_fastparquet), df,
                       file_scheme="hive",
-                      partition_on=["A"],
+                      partition_on=["A", "B"],
                      )
 end
 

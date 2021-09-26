@@ -671,18 +671,42 @@ struct RowGroup{ℱ<:Fetcher} <: ParquetTable
     startindex::Union{Nothing,Int}
     compressed_ℓ::Union{Nothing,Int}
     ordinal::Union{Nothing,Int}
+    partition_names::Vector{String}
+    partition_columns::Vector{Fill{String,1}}
     fetcher::ℱ
+end
+
+# determine if the row group is part of a hive partition schema
+function _hive_partition_cols(cols, nrows)
+    names, o = Vector{String}(), Vector{Fill{String,1}}()
+    foldl(==, cols |> Map(c -> c.file_path)) || return names, o
+    path = first(cols).file_path
+    isempty(path) && return names, o
+    path = splitpath(path)[1:end-1]
+    isempty(path) && return names, o
+    path |> Map(s -> occursin("=", s)) |> all || return names, o
+    for p ∈ path
+        # note yet sure if this is sufficient or they allow some crazy elaborate edge cases
+        k, v = split(p, "=")
+        push!(names, String(k))
+        push!(o, Fill(String(v), nrows))
+    end
+    names, o
 end
 
 function RowGroup(r::SchemaNode, rg::Meta.RowGroup, f::Fetcher)
     idx = hasproperty(rg, :file_offset) ? rg.file_offset+1 : nothing
     cols = Column[Column(r, c, f) for c ∈ rg.columns]
+    partnames, partcols = _hive_partition_cols(cols, rg.num_rows)
     RowGroup(r, cols, rg.total_byte_size, rg.num_rows,
              idx,
              convertnothing(Int, thriftget(rg, :total_compressed_size, nothing)),
              convertnothing(Int, thriftget(rg, :ordinal, nothing)),
+             partnames, partcols,
              f)
 end
+
+is_hive_partitioned(rg::RowGroup) = !isempty(rg.partition_names)
 
 DataAPI.nrow(rg::RowGroup) = rg.nrows
 
