@@ -117,3 +117,9 @@ function Base.unsafe_read(fio::FetcherIO, p::Ptr{UInt8}, n::UInt)
 end
 
 Base.eof(fio::FetcherIO) = positionindex(fio) > length(fio.fetcher)
+
+
+# extend this function for more path types
+Fetcher(p::AbstractPath) = VectorFetcher(Mmap.mmap(p))
+
+Fetcher(p::AbstractString) = Fetcher(AbstractPath(p))

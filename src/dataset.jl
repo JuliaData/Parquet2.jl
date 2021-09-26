@@ -1,7 +1,11 @@
 
+const DatasetPath = Union{AbstractPath,Nothing}
+
+
 struct Dataset{ℱ<:Fetcher} <: ParquetTable
-    filename::String
-    main_fetcher::ℱ
+    directory::DatasetPath
+    metadata_filename::String
+    metadata_fetcher::ℱ
     fetchers::Dict{String,ℱ}  # filename => fetcher
     meta_orig::Meta.FileMetaData
     schema::SchemaNode
@@ -9,13 +13,9 @@ struct Dataset{ℱ<:Fetcher} <: ParquetTable
     metadata::Dict{String,Any}
 end
 
-#TODO: this is of course very temporary
-function Dataset(fname::AbstractString;
-                 support_legacy::Bool=true,
-                )
-    # somehow mmap does not check this... not sure if I consider that a bug or a feature
-    isfile(fname) || throw(ArgumentError("file $fname does not exist"))
-    f = VectorFetcher(Mmap.mmap(fname))
+#FIX: need to provide directory and filename arguments
+
+function Dataset(p::AbstractPath, f::Fetcher; support_legacy::Bool=true)
     isparquet(f) || error("invalid parquet Dataset $fname")
     m = readmeta(f)
     r = SchemaNode(m.schema; support_legacy)
@@ -23,7 +23,23 @@ function Dataset(fname::AbstractString;
     Dataset{typeof(f)}(fname, f, Dict{String,VectorFetcher}(), m, r, rgs, unpack_thrift_metadata(m))
 end
 
-nbytes(ds::Dataset) = length(ds.main_fetcher)
+function Dataset(p::AbstractPath; kw...)
+    p = if isfile(p)
+        string(p)
+    elseif isdir(p)
+        pmeta = joinpath(p, "_metadata")
+        isfile(pmeta) || throw(ArgumentError("directory $p does not contain a parquet metadata file"))
+        string(pmeta)
+    else
+        throw(ArgumentError("$p does not exist"))
+    end
+    Dataset(p, Fetcher(p); kw...)
+end
+Dataset(p::AbstractString; kw...) = Dataset(AbstractPath(p); kw...)
+Dataset(io::IO; kw...) = Dataset(nothing, Fetcher(io); kw...)
+Dataset(v::AbstractVector{UInt8}; kw...) = Dataset(nothing, Fetcher(v); kw...)
+
+nbytes(ds::Dataset) = length(ds.metadata_fetcher)
 
 _min_parquet_size() = 2*length(MAGIC) + FOOTER_LENGTH
 
@@ -33,7 +49,7 @@ function readmetalength(f::Fetcher)
     j = length(f) - length(MAGIC) - FOOTER_LENGTH + 1
     only(reinterpret(Int32, f[j:(j+3)]))
 end
-readmetalength(ds::Dataset) = readmetalength(ds.main_fetcher)
+readmetalength(ds::Dataset) = readmetalength(ds.metadata_fetcher)
 
 function readmeta(f::Fetcher)
     ℓ = readmetalength(f)
