@@ -1,45 +1,51 @@
 
-const DatasetPath = Union{AbstractPath,Nothing}
-
-
-struct Dataset{ℱ<:Fetcher} <: ParquetTable
-    directory::DatasetPath
-    metadata_filename::String
-    metadata_fetcher::ℱ
-    fetchers::Dict{String,ℱ}  # filename => fetcher
+struct Dataset{ℱ<:FileManager} <: ParquetTable
+    file_manager::ℱ
     meta_orig::Meta.FileMetaData
     schema::SchemaNode
     row_groups::Vector{RowGroup}
     metadata::Dict{String,Any}
 end
 
-#FIX: need to provide directory and filename arguments
+function Base.push!(ds::Dataset, rg::RowGroup)
+    merge!(ds.fetchers, rg.fetchers)
+    push!(ds.row_groups, rg)
+end
 
-function Dataset(p::AbstractPath, f::Fetcher; support_legacy::Bool=true)
-    isparquet(f) || error("invalid parquet Dataset $fname")
+function Dataset(fm::FileManager; support_legacy::Bool=true)
+    f = get(fm)
+    isparquet(f) || error("invalid parquet Dataset $p")
     m = readmeta(f)
     r = SchemaNode(m.schema; support_legacy)
-    rgs = RowGroup.((r,), m.row_groups, (f,))
-    Dataset{typeof(f)}(fname, f, Dict{String,VectorFetcher}(), m, r, rgs, unpack_thrift_metadata(m))
+    rgs = m.row_groups |> Map(rg -> RowGroup(fm, r, rg)) |> collect
+    Dataset{typeof(fm)}(fm, m, r, rgs, unpack_thrift_metadata(m))
 end
 
 function Dataset(p::AbstractPath; kw...)
-    p = if isfile(p)
-        string(p)
-    elseif isdir(p)
-        pmeta = joinpath(p, "_metadata")
-        isfile(pmeta) || throw(ArgumentError("directory $p does not contain a parquet metadata file"))
-        string(pmeta)
-    else
+    if isdir(p)
+        p = joinpath(p, "_metadata")
+        isfile(p) || throw(ArgumentError("directory $(dirname(p)) does not contain a parquet metadata file"))
+    elseif !isfile(p)
         throw(ArgumentError("$p does not exist"))
     end
-    Dataset(p, Fetcher(p); kw...)
+    Dataset(FileManager(p); kw...)
 end
 Dataset(p::AbstractString; kw...) = Dataset(AbstractPath(p); kw...)
 Dataset(io::IO; kw...) = Dataset(nothing, Fetcher(io); kw...)
 Dataset(v::AbstractVector{UInt8}; kw...) = Dataset(nothing, Fetcher(v); kw...)
 
-nbytes(ds::Dataset) = length(ds.metadata_fetcher)
+FileManager(ds::Dataset) = ds.file_manager
+
+Base.dirname(ds::Dataset) = dirname(ds.file_manager)
+
+"""
+    pathof(ds::Parquet2.Dataset)
+
+Get the path of the file containing the main metadata for dataset `ds`.
+"""
+Base.pathof(ds::Dataset) = isnothing(ds.path) ? nothing : ds.path
+
+nbytes(ds::Dataset) = ds |> FileManager |> get |> length
 
 _min_parquet_size() = 2*length(MAGIC) + FOOTER_LENGTH
 

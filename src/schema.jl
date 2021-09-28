@@ -487,7 +487,8 @@ Base.view(p::Page, δ::Integer=0) = view(p.buffer, δ)
 struct Column{𝒯<:ParquetType,𝒮<:ParquetBitsType,ℱ<:Fetcher}
     type::𝒯
     basetype::𝒮
-    file_path::String  # if empty, belongs to the main file
+    file_path::AbstractPath
+    fetcher::ℱ
     schema_path::Vector{String}
     schema::SchemaNode
     node::SchemaNode{𝒯}
@@ -501,9 +502,9 @@ struct Column{𝒯<:ParquetType,𝒮<:ParquetBitsType,ℱ<:Fetcher}
     dict_page_offset::Union{Int,Nothing}
     statistics::ColumnStatistics
     pages::Vector{Page}
+    compression_codec::Symbol
     compressor::Function
     decompressor::Function
-    fetcher::ℱ
 end
 
 Base.Pair(kv::Meta.KeyValue) = kv.key=>thriftget(kv, :value, "")
@@ -552,7 +553,7 @@ end
 metadata(col::Column) = col.metadata
 metadata(col::Column, k::AbstractString) = metadata(col)[k]
 
-function Column(r::SchemaNode, c::Meta.Column, f::Fetcher)
+function Column(r::SchemaNode, c::Meta.Column, p::AbstractPath, f::Fetcher=Fetcher(p))
     m = c.meta_data
     schp = m.path_in_schema
     n = r[schp]
@@ -560,7 +561,7 @@ function Column(r::SchemaNode, c::Meta.Column, f::Fetcher)
     meta = unpack_thrift_metadata(m)
     cmp = getcompressor(m.codec)
     dcmp = getdecompressor(m.codec)
-    Column{typeof(n.type),typeof(t),typeof(f)}(n.type, t, thriftget(c, :file_path, ""), schp, r, n,
+    Column{typeof(n.type),typeof(t),typeof(f)}(n.type, t, p, f, schp, r, n,
                                                initial_page_offset(c)+1, m.num_values,
                                                m.total_uncompressed_size,
                                                m.total_compressed_size,
@@ -568,7 +569,7 @@ function Column(r::SchemaNode, c::Meta.Column, f::Fetcher)
                                                thriftget(m, :index_page_offset, nothing),
                                                thriftget(m, :dict_page_offset, nothing),
                                                ColumnStatistics(n.type, c),
-                                               Page[], cmp, dcmp, f)
+                                               Page[], Symbol(m.codec), cmp, dcmp)
 end
 
 struct PageIterator
@@ -663,7 +664,8 @@ isdictpool(pl::PageLoader) = pl.page.header isa DictionaryPageHeader
 hasnullmask(pl::PageLoader, md::Integer=maxdeflevel(pl)) = md ≥ 1 && !isdictpool(pl)
 
 
-struct RowGroup{ℱ<:Fetcher} <: ParquetTable
+struct RowGroup{ℱ<:FileManager} <: ParquetTable
+    file_manager::ℱ
     schema::SchemaNode
     columns::Vector{Column}
     ℓ::Int  # size in bytes
@@ -673,16 +675,27 @@ struct RowGroup{ℱ<:Fetcher} <: ParquetTable
     ordinal::Union{Nothing,Int}
     partition_names::Vector{String}
     partition_columns::Vector{Fill{String,1}}
-    fetcher::ℱ
+end
+
+function _construct_column(r::SchemaNode, c::Meta.Column, fm::FileManager)
+    m = c.meta_data
+    p = thriftget(c, :file_path, "")
+    if isempty(p)
+        p = mainpath(fm)
+        f = get(fm)
+    else
+        p = joinpath(fm, p)
+        f = addpath!(fm, p)
+    end
+    Column(r, c, p, f)
 end
 
 # determine if the row group is part of a hive partition schema
-function _hive_partition_cols(cols, nrows)
+function _hive_partition_cols(fm::FileManager, cols, nrows)
     names, o = Vector{String}(), Vector{Fill{String,1}}()
     foldl(==, cols |> Map(c -> c.file_path)) || return names, o
     path = first(cols).file_path
-    isempty(path) && return names, o
-    path = splitpath(path)[1:end-1]
+    path = dirname(relative(fm, path)).segments
     isempty(path) && return names, o
     path |> Map(s -> occursin("=", s)) |> all || return names, o
     for p ∈ path
@@ -694,16 +707,16 @@ function _hive_partition_cols(cols, nrows)
     names, o
 end
 
-function RowGroup(r::SchemaNode, rg::Meta.RowGroup, f::Fetcher)
+function RowGroup(fm::FileManager, r::SchemaNode, rg::Meta.RowGroup)
     idx = hasproperty(rg, :file_offset) ? rg.file_offset+1 : nothing
-    cols = Column[Column(r, c, f) for c ∈ rg.columns]
-    partnames, partcols = _hive_partition_cols(cols, rg.num_rows)
-    RowGroup(r, cols, rg.total_byte_size, rg.num_rows,
-             idx,
-             convertnothing(Int, thriftget(rg, :total_compressed_size, nothing)),
-             convertnothing(Int, thriftget(rg, :ordinal, nothing)),
-             partnames, partcols,
-             f)
+    cols = rg.columns |> Map(c -> _construct_column(r, c, fm)) |> collect
+    partnames, partcols = _hive_partition_cols(fm, cols, rg.num_rows)
+    RowGroup{typeof(fm)}(fm, r, cols, rg.total_byte_size, rg.num_rows,
+                         idx,
+                         convertnothing(Int, thriftget(rg, :total_compressed_size, nothing)),
+                         convertnothing(Int, thriftget(rg, :ordinal, nothing)),
+                         partnames, partcols,
+                        )
 end
 
 is_hive_partitioned(rg::RowGroup) = !isempty(rg.partition_names)

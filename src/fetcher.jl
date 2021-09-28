@@ -123,3 +123,31 @@ Base.eof(fio::FetcherIO) = positionindex(fio) > length(fio.fetcher)
 Fetcher(p::AbstractPath) = VectorFetcher(Mmap.mmap(p))
 
 Fetcher(p::AbstractString) = Fetcher(AbstractPath(p))
+
+
+struct FileManager{𝒫<:AbstractPath,ℱ<:Fetcher}
+    main_path::𝒫  # this is guaranteed to be the path to main_fetcher
+    main_fetcher::ℱ
+    fetchers::Dict{𝒫,ℱ}
+end
+
+Base.dirname(fm::FileManager) = dirname(fm.main_path)
+
+Base.joinpath(fm::FileManager, a...) = joinpath(dirname(fm), a...)
+
+mainpath(fm::FileManager) = fm.main_path
+
+Base.get(fm::FileManager, p::AbstractPath) = get(fm.fetchers, abspath(p), fm.main_fetcher)
+Base.get(fm::FileManager) = fm.main_fetcher
+
+function addpath!(fm::FileManager, p::AbstractPath, f::Fetcher=Fetcher(p))
+    fm.fetchers[abspath(p)] = f
+end
+
+FilePathsBase.relative(fm::FileManager, p::AbstractPath) = relative(dirname(fm), p)
+FilePathsBase.relative(fm::FileManager, p::AbstractString) = relative(fm, Path(p))
+
+function FileManager(p::AbstractPath, f::Fetcher=Fetcher(p))
+    p = abspath(p)
+    FileManager{typeof(p),typeof(f)}(p, f, Dict{typeof(p),typeof(f)}())
+end
