@@ -11,6 +11,6 @@ using Parquet2: nrowgroups
 includet("generate.jl")
 
 #ds = Dataset(joinpath(@__DIR__,"data","std_fastparquet.parq"))
-ds = Dataset(joinpath(@__DIR__,"data","hive_fastparquet.parq","_metadata"))
+#ds = Dataset(joinpath(@__DIR__,"data","hive_fastparquet.parq","_metadata"))
 
 #TODO: add hive partition cols to table schema

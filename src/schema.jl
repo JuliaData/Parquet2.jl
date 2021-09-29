@@ -344,6 +344,7 @@ function SchemaNode(ss::AbstractVector{<:Meta.SchemaElement}, i::Integer=1;
 end
 
 namelookup(s::SchemaNode, n::AbstractString) = s.name_lookup[n]
+namelookup(s::SchemaNode, n::Integer) = n  # easier to write generic functions
 
 """
     maxreplevel(r::SchemaNode, p)
@@ -664,6 +665,58 @@ isdictpool(pl::PageLoader) = pl.page.header isa DictionaryPageHeader
 hasnullmask(pl::PageLoader, md::Integer=maxdeflevel(pl)) = md ≥ 1 && !isdictpool(pl)
 
 
+struct PartitionNode{𝒫<:AbstractPath}
+    is_root::Bool
+    path::𝒫
+    name::String
+    value::String
+    children::Vector{PartitionNode{𝒫}}
+end
+
+AbstractTrees.children(n::PartitionNode) = n.children
+
+function PartitionNode(wlk, dir::AbstractPath; is_root::Bool=false)
+    name, value = if is_root
+        "", ""
+    else
+        o = split(string(filename(dir)), "=")
+        # we assume that if this only has one element it is the name
+        length(o) == 1 ? (o[1], "") : (o[1], o[2])
+    end
+    # wlk is result of walkpath; must only be called once because of remote file systems
+    ch = wlk |> Filter(p -> parent(p) == dir) |> Filter(p -> occursin("=", string(filename(p)))) |> collect
+    # the below is because lazy recursion is horribly confusing
+    ch = [PartitionNode(wlk, p; is_root=false) for p ∈ ch]
+    PartitionNode{typeof(dir)}(is_root, dir, name, value, ch)
+end
+function PartitionNode(wlk, dir::AbstractPath,
+                       paths::AbstractVector{<:AbstractPath};  # paths of actual parquet files
+                       is_root::Bool=true)
+    pp = paths |> Map(parents) |> Cat() |> Set
+    wlk = wlk |> Filter(isdir) |> Filter(p -> p ∈ pp) |> collect
+    # on remote filesystems walkpath may not be cheap, only call once
+    PartitionNode(wlk, dir; is_root)
+end
+function PartitionNode(dir::AbstractPath, paths::AbstractVector{<:AbstractPath}; is_root::Bool=true)
+    PartitionNode(collect(walkpath(dir)), dir, paths; is_root)
+end
+function PartitionNode(dir::AbstractPath; is_root::Bool=true)
+    # very important that `walkdir` is only called once, that's why we have this separate method
+    wlk = walkpath(dir) |> collect
+    # this is for ensuring we only utilize directories that actually contain parquets
+    paths = wlk |> Filter(p -> startswith(extension(p), "par")) |> collect
+    isempty(paths) && throw(ArgumentError("no parquet files found in $dir"))
+    PartitionNode(wlk, dir, paths; is_root)
+end
+
+# use this function to create a dict that lives in RowGroups
+function columns(n::PartitionNode{𝒫}, dir::𝒫, ℓ::Integer) where {𝒫<:AbstractPath}
+    ns = PreOrderDFS(n) |> Filter(ν -> !ν.is_root) |> Filter(ν -> ν.path ∈ parents(dir)) |> Map() do ν
+        ν.name => Fill{String}(ν.value, ℓ)
+    end |> Dict
+end
+
+
 struct RowGroup{ℱ<:FileManager} <: ParquetTable
     file_manager::ℱ
     schema::SchemaNode
@@ -674,6 +727,7 @@ struct RowGroup{ℱ<:FileManager} <: ParquetTable
     compressed_ℓ::Union{Nothing,Int}
     ordinal::Union{Nothing,Int}
     partition_names::Vector{String}
+    partition_name_lookup::Dict{String,Int}
     partition_columns::Vector{Fill{String,1}}
 end
 
@@ -715,8 +769,13 @@ function RowGroup(fm::FileManager, r::SchemaNode, rg::Meta.RowGroup)
                          idx,
                          convertnothing(Int, thriftget(rg, :total_compressed_size, nothing)),
                          convertnothing(Int, thriftget(rg, :ordinal, nothing)),
-                         partnames, partcols,
+                         partnames, Dict(partnames .=> 1:length(partnames)), partcols,
                         )
+end
+
+function namelookup(rg::RowGroup, n::AbstractString)
+    o = get(rg.partition_name_lookup, n, nothing)
+    isnothing(o) ? namelookup(rg.schema, n) : o
 end
 
 is_hive_partitioned(rg::RowGroup) = !isempty(rg.partition_names)
@@ -725,6 +784,7 @@ DataAPI.nrow(rg::RowGroup) = rg.nrows
 
 nbytes(rg::RowGroup) = rg.ℓ
 
+# these only return real columns, not partition cols. This is deliberate
 Column(rg::RowGroup, n::Integer) = rg.columns[n]
 Column(rg::RowGroup, n::AbstractString) = Column(rg, namelookup(rg.schema, n))
 
@@ -733,13 +793,28 @@ PageLoader(rg::RowGroup, n::Union{Integer,AbstractString}, p::Integer=1) = PageL
 
 isnrowsknown(rg::RowGroup) = true
 
-Base.length(rg::RowGroup) = length(rg.columns)
+Base.length(rg::RowGroup) = length(rg.partition_columns) + length(rg.columns)
 
-Base.getindex(rg::RowGroup, n::Union{Integer,AbstractString}) = Column(rg, n)
+Base.names(rg::RowGroup) = (rg.partition_names, column_schema_nodes(t) |> Map(n -> n.name)) |> Cat() |> collect
+
+function Base.getindex(rg::RowGroup, n::Integer)
+    if n < 1
+        throw(BoundsError(rg, n))
+    elseif n ≤ length(rg.partition_columns)
+        rg.partition_columns[n]
+    elseif n ≤ length(rg)
+        Column(rg, n - length(rg.partition_columns))
+    else
+        throw(BoundsError(rg, n))
+    end
+end
+Base.getindex(rg::RowGroup, n::AbstractString) = rg[namelookup(rg, n)]
 
 function Base.iterate(rg::RowGroup, n::Integer=1)
-    n > length(rg.columns) && return nothing
-    Column(rg, n), n+1
+    n > length(rg) && return nothing
+    rg[n]; n+1
 end
 
 Tables.columns(rg::RowGroup) = NamedTuple(Symbol(n)=>load(rg, n) for n ∈ names(rg))
+
+#TODO: so wtf do we do about dataset then???

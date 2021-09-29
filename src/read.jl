@@ -204,4 +204,7 @@ function load(c::Column)
     has_any_statistics(c.statistics) && (o = VectorWithStatistics(c.statistics, o))
     o
 end
-load(rg::RowGroup, n::Union{Integer,AbstractString}) = load(Column(rg, n))
+load(rg::RowGroup, n::Union{Integer,AbstractString}) = load(rg[n])
+
+# this is makes columns that are just vectors compatible with the interface
+load(v::AbstractVector) = v
