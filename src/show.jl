@@ -1,6 +1,6 @@
 
 
-show_nbytes(io::IO, n::Integer) = print(io, "(", n, " bytes)") 
+show_nbytes(io::IO, n::Integer) = print(io, "(", n, " bytes)")
 
 function show_schema_row(io::IO, n::Integer, name, type)
     print(io, "\t$n. ")

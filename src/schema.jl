@@ -306,6 +306,8 @@ AbstractTrees.children(s::SchemaNode) = values(s.children)
 getchild(s::SchemaNode, name::AbstractString, default) = get(s.children, name, default)
 getchild(s::SchemaNode, name::AbstractString) = s.children[name]
 
+name(s::SchemaNode) = s.name
+
 function Base.getindex(s::SchemaNode, p::AbstractVector{<:AbstractString})
     n = s
     for ϖ ∈ p
@@ -511,6 +513,8 @@ end
 Base.Pair(kv::Meta.KeyValue) = kv.key=>thriftget(kv, :value, "")
 Base.Dict(kv::AbstractVector{<:Meta.KeyValue}) = Dict{String,String}(Pair.(kv))
 
+name(col::Column) = col.node.name
+
 filepath(col::Column) = col.file_path
 
 # pretty sure this is always true, but it makes me a bit nervous
@@ -713,8 +717,12 @@ end
 function columns(n::PartitionNode{𝒫}, dir::𝒫, ℓ::Integer) where {𝒫<:AbstractPath}
     ns = PreOrderDFS(n) |> Filter(ν -> !ν.is_root) |> Filter(ν -> ν.path ∈ parents(dir)) |> Map() do ν
         ν.name => Fill{String}(ν.value, ℓ)
-    end |> Dict
+    end |> OrderedDict
 end
+
+columnnames(n::PartitionNode) = PreOrderDFS(n) |> Filter(ν -> !ν.is_root) |> Map(ν -> ν.name) |> Unique() |> collect
+
+PartitionNode(fm::FileManager) = PartitionNode(dirname(fm))
 
 
 struct RowGroup{ℱ<:FileManager} <: ParquetTable
@@ -726,9 +734,9 @@ struct RowGroup{ℱ<:FileManager} <: ParquetTable
     startindex::Union{Nothing,Int}
     compressed_ℓ::Union{Nothing,Int}
     ordinal::Union{Nothing,Int}
-    partition_names::Vector{String}
-    partition_name_lookup::Dict{String,Int}
-    partition_columns::Vector{Fill{String,1}}
+    name_index::NameIndex
+    partition_tree::PartitionNode
+    partition_columns::OrderedDict{String,Fill{String,1}}
 end
 
 function _construct_column(r::SchemaNode, c::Meta.Column, fm::FileManager)
@@ -745,37 +753,26 @@ function _construct_column(r::SchemaNode, c::Meta.Column, fm::FileManager)
 end
 
 # determine if the row group is part of a hive partition schema
-function _hive_partition_cols(fm::FileManager, cols, nrows)
-    names, o = Vector{String}(), Vector{Fill{String,1}}()
-    foldl(==, cols |> Map(c -> c.file_path)) || return names, o
-    path = first(cols).file_path
-    path = dirname(relative(fm, path)).segments
-    isempty(path) && return names, o
-    path |> Map(s -> occursin("=", s)) |> all || return names, o
-    for p ∈ path
-        # note yet sure if this is sufficient or they allow some crazy elaborate edge cases
-        k, v = split(p, "=")
-        push!(names, String(k))
-        push!(o, Fill(String(v), nrows))
+function _hive_partition_cols(fm::FileManager, ptree::PartitionNode, cols, nrows)
+    if isempty(children(ptree)) || !foldl(==, cols |> Map(c -> c.file_path))
+        return OrderedDict{String,Fill{String,1}}()
     end
-    names, o
+    p = joinpath(dirname(fm), first(cols).file_path)
+    columns(ptree, p, nrows)
 end
 
-function RowGroup(fm::FileManager, r::SchemaNode, rg::Meta.RowGroup)
+function RowGroup(fm::FileManager, r::SchemaNode, rg::Meta.RowGroup,
+                  ptree::PartitionNode=PartitionNode(fm))
     idx = hasproperty(rg, :file_offset) ? rg.file_offset+1 : nothing
     cols = rg.columns |> Map(c -> _construct_column(r, c, fm)) |> collect
-    partnames, partcols = _hive_partition_cols(fm, cols, rg.num_rows)
+    pcols = _hive_partition_cols(fm, ptree, cols, rg.num_rows)
+    nidx = (keys(pcols), cols |> Map(name)) |> Cat() |> collect |> NameIndex
     RowGroup{typeof(fm)}(fm, r, cols, rg.total_byte_size, rg.num_rows,
                          idx,
                          convertnothing(Int, thriftget(rg, :total_compressed_size, nothing)),
                          convertnothing(Int, thriftget(rg, :ordinal, nothing)),
-                         partnames, Dict(partnames .=> 1:length(partnames)), partcols,
+                         nidx, ptree, pcols,
                         )
-end
-
-function namelookup(rg::RowGroup, n::AbstractString)
-    o = get(rg.partition_name_lookup, n, nothing)
-    isnothing(o) ? namelookup(rg.schema, n) : o
 end
 
 is_hive_partitioned(rg::RowGroup) = !isempty(rg.partition_names)
@@ -795,26 +792,23 @@ isnrowsknown(rg::RowGroup) = true
 
 Base.length(rg::RowGroup) = length(rg.partition_columns) + length(rg.columns)
 
-Base.names(rg::RowGroup) = (rg.partition_names, column_schema_nodes(t) |> Map(n -> n.name)) |> Cat() |> collect
+Base.names(rg::RowGroup) = (keys(rg.partition_columns), column_schema_nodes(rg) |> Map(n -> n.name)) |> Cat() |> collect
+
+DataAPI.ncol(rg::RowGroup) = length(rg)
+
+partition_column_names(rg::RowGroup) = OrderedSet(keys(rg.partition_columns))
 
 function Base.getindex(rg::RowGroup, n::Integer)
-    if n < 1
-        throw(BoundsError(rg, n))
-    elseif n ≤ length(rg.partition_columns)
-        rg.partition_columns[n]
-    elseif n ≤ length(rg)
-        Column(rg, n - length(rg.partition_columns))
+    if check_partition_column(rg, n)
+        rg.partition_columns[rg.partition_columns.keys[n]]
     else
-        throw(BoundsError(rg, n))
+        Column(rg, n - npartitioncols(rg))
     end
 end
-Base.getindex(rg::RowGroup, n::AbstractString) = rg[namelookup(rg, n)]
+Base.getindex(rg::RowGroup, n::AbstractString) = rg[NameIndex(rg)[Int, n]]
 
 function Base.iterate(rg::RowGroup, n::Integer=1)
     n > length(rg) && return nothing
     rg[n]; n+1
 end
 
-Tables.columns(rg::RowGroup) = NamedTuple(Symbol(n)=>load(rg, n) for n ∈ names(rg))
-
-#TODO: so wtf do we do about dataset then???

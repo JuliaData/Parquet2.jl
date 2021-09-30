@@ -4,6 +4,9 @@ struct Dataset{ℱ<:FileManager} <: ParquetTable
     meta_orig::Meta.FileMetaData
     schema::SchemaNode
     row_groups::Vector{RowGroup}
+    name_index::NameIndex
+    partition_tree::PartitionNode
+    partition_column_names::OrderedSet{String}
     metadata::Dict{String,Any}
 end
 
@@ -17,8 +20,11 @@ function Dataset(fm::FileManager; support_legacy::Bool=true)
     isparquet(f) || error("invalid parquet Dataset $p")
     m = readmeta(f)
     r = SchemaNode(m.schema; support_legacy)
-    rgs = m.row_groups |> Map(rg -> RowGroup(fm, r, rg)) |> collect
-    Dataset{typeof(fm)}(fm, m, r, rgs, unpack_thrift_metadata(m))
+    ptree = PartitionNode(fm)
+    pnames = OrderedSet(columnnames(ptree))
+    rgs = m.row_groups |> Map(rg -> RowGroup(fm, r, rg, ptree)) |> collect
+    nidx = (pnames, children(r) |> Map(name)) |> Cat() |> collect |> NameIndex
+    Dataset{typeof(fm)}(fm, m, r, rgs, nidx, ptree, pnames, unpack_thrift_metadata(m))
 end
 
 function Dataset(p::AbstractPath; kw...)
@@ -37,6 +43,8 @@ Dataset(v::AbstractVector{UInt8}; kw...) = Dataset(nothing, Fetcher(v); kw...)
 FileManager(ds::Dataset) = ds.file_manager
 
 Base.dirname(ds::Dataset) = dirname(ds.file_manager)
+
+partition_column_names(ds::Dataset) = ds.partition_column_names
 
 """
     pathof(ds::Parquet2.Dataset)

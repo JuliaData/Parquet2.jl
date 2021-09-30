@@ -17,6 +17,7 @@ const FOOTER_LENGTH = 4
 
 include("Metadata/Metadata.jl")
 import .Metadata; const Meta = Metadata
+include("utils.jl")
 include("fetcher.jl")
 include("compression.jl")
 include("table.jl")
@@ -24,7 +25,6 @@ include("schema.jl")
 include("dataset.jl")
 include("codec.jl")
 include("read.jl")
-include("utils.jl")
 include("show.jl")
 
 end

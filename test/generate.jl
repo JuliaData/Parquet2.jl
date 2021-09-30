@@ -1,6 +1,7 @@
 using PyCall, Dates, UUIDs, DataFrames, Random, BenchmarkTools, OrderedCollections, JSON3, LightBSON
 using Parquet2
 
+#TODO: will need to test on randomly generated tables as well
 
 const pynone = pybuiltin("None")
 

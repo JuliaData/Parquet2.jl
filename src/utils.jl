@@ -153,3 +153,19 @@ Base.@propagate_inbounds function Base.getindex(v::PooledVector{Union{𝒯,Missi
     @inbounds ismissing(v.refs[i]) ? missing : v.pool[v.refs[i]+1]
 end
 
+
+struct NameIndex
+    names::Vector{String}
+    rev::Dict{String,Int}
+end
+
+NameIndex(names) = NameIndex(names, Dict(names .=> 1:length(names)))
+
+Base.getindex(idx::NameIndex, ::Type{Int}, n::Integer) = Int(n)
+Base.getindex(idx::NameIndex, ::Type{String}, n::AbstractString) = String(n)
+
+Base.getindex(idx::NameIndex, ::Type{Int}, n::AbstractString) = idx.rev[n]
+
+Base.getindex(idx::NameIndex, ::Type{String}, n::Integer) = idx.names[n]
+
+Base.names(idx::NameIndex) = idx.names
