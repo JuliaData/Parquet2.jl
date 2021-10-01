@@ -133,7 +133,7 @@ convertvalue(pt::ParqDecimal, x::StaticArray) = Dec64(pt, x)
 # ensure this doesn't try to do something crazy
 convertvalue(pt::ParqFixedByteArray, v::StaticArray) = v
 
-convertvalue(::ParqJSON, x::AbstractVector{UInt8}) = JSON3.read(x)
+convertvalue(::ParqJSON, x::AbstractVector{UInt8}) = JSON3.read(x, Dict{String,Any})
 convertvalue(pt::ParqJSON, x::AbstractString) = convertvalue(pt, codeunits(x))
 
 # unfortunately LightBSON requires us to make this into a regular Vector

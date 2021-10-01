@@ -42,7 +42,7 @@ end
 # this is a little dubious but JSON metadata is very common so what the hell
 function _try_json_parse(str::AbstractString)
     try
-        JSON3.read(str)
+        JSON3.read(str, Dict{String,Any})
     catch e
         e isa ArgumentError || rethrow(e)
         str
