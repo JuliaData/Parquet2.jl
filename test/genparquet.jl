@@ -1,7 +1,7 @@
-using PyCall, Dates, UUIDs, DataFrames, Random, BenchmarkTools, OrderedCollections, JSON3, LightBSON
+using PyCall, Dates, UUIDs, DataFrames, Random, BenchmarkTools, OrderedCollections, JSON3, LightBSON, Transducers
 using Parquet2
 
-#TODO: will need to test on randomly generated tables as well
+include("gentables.jl")
 
 const pynone = pybuiltin("None")
 
@@ -15,37 +15,41 @@ const pyuuid = pyimport("uuid")
 const pydecimal = pyimport("decimal")
 const pydatetime = pyimport("datetime")
 
-# this name so as not to conflict with FilePaths.filename
-testfilename(s::Symbol) = joinpath(@__DIR__,"data",string(s)*".parq")
 
-function standard_test_dataframe(N::Integer=500)
-    a, b = divrem(N, 3)
-    dct = OrderedDict("floats"=>collect(range(0.0, 1.0, length=N)),
-                      "ints"=>collect(1:N),
-                      "ints_missing"=>[1; nothing; 3:N],
-                      "strings"=>[repeat(["kirk"], a); repeat(["spock"], a); repeat(["bones"], a+b)],
-                      "strings_missing"=>["what up"; nothing; repeat(["what up"], N-2)],
-                      "timestamp"=>DateTime(1970,1,1) .+ Minute.(1:N),
-                      "timestamp_missing"=>[DateTime(1970,1,1); nothing; DateTime(1970,1,1) .- Second.(3:N)],
-                      "missings"=>fill(pynone, N),
-                     )
-    # should partition on the below column when writing
-    vc = pandas.Series([repeat([1], a); repeat([2], a); repeat([3], a+b)]; dtype="category")
-    vcm = pandas.Series([1; nothing; repeat([3], N-2)]; dtype="category")
-    df = pandas.DataFrame(dct)
-    set!(df, "dictionary", vc)
-    set!(df, "dictionary_missing", vcm)
-    df
+function pandas_compat_col(k, v)
+    if occursin("dictionar", string(k))
+        # only supporting these for ints right now
+        any(ismissing, v) && (v = replace(v, missing=>nothing))
+        pandas.Series(v, dtype="Int64")
+    elseif any(ismissing, v)
+        pandas.Series(replace(v, missing=>nothing))
+    else
+        v
+    end
 end
 
-make_json_dicts() = repeat([Dict("a"=>1, "b"=>[1, "kirk"], "c"=>Dict("name"=>"chekov", "rank"=>100))], 5)
+function pandas_compat_dict(tbl)
+    pairs(tbl) |> MapSplat((k,v) -> string(k)=>pandas_compat_col(k,v)) |> OrderedDict
+end
 
-function save_standard_test_fastparquet(df=standard_test_dataframe())
+to_pandas(tbl) = pandas.DataFrame(pandas_compat_dict(tbl))
+
+
+function save_standard_test_fastparquet(df=to_pandas(standard_test_table()))
     fastparquet.write(testfilename(:std_fastparquet), df)
 end
 
-function save_standard_test_pyarrow(df=standard_test_dataframe())
+function save_random_test_fastparquet(df=to_pandas(random_test_table()))
+    fastparquet.write(testfilename(:rand_fastparquet), df)
+end
+
+function save_standard_test_pyarrow(df=to_pandas(standard_test_table()))
     pyarrowq.write_table(pyarrow.Table.from_pandas(df), testfilename(:std_pyarrow), row_group_size=df.shape[1]÷2,
+                         version="2.0")
+end
+
+function save_random_test_pyarrow(df=to_pandas(random_test_table()))
+    pyarrowq.write_table(pyarrow.Table.from_pandas(df), testfilename(:rand_pyarrow), row_group_size=df.shape[1]÷2,
                          version="2.0")
 end
 
@@ -88,6 +92,20 @@ function save_hive_fastparquet()
 end
 
 
+function save_all()
+    isdir("data") && rm("data", recursive=true, force=true)
+    mkdir("data")
+    save_standard_test_fastparquet()
+    save_standard_test_pyarrow()
+    save_random_test_fastparquet()
+    save_random_test_pyarrow()
+    save_extra_types_fastparquet()
+    save_extra_types_pyarrow()
+    save_hive_fastparquet()
+end
+
+
 pyload(file::Symbol) = fastparquet.ParquetFile(testfilename(file)).to_pandas()
 
 testload(file::Symbol) = Parquet2.Dataset(testfilename(file))
+
