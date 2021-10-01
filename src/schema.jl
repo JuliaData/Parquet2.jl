@@ -99,7 +99,7 @@ struct ParqDate <: ParquetLogicalType end
 juliatype(::ParqDate)::Type{Date} = Date
 
 struct ParqJSON <: ParquetLogicalType end
-juliatype(::ParqJSON) = AbstractDict{Symbol,Any}
+juliatype(::ParqJSON) = AbstractDict{String,Any}
 
 struct ParqBSON <: ParquetLogicalType end
 juliatype(::ParqBSON) = AbstractDict{String,Any}

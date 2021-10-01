@@ -45,6 +45,6 @@ function random_test_table(N::Integer=500, rng::AbstractRNG=MersenneTwister(999)
           )
 end
 
-make_json_dicts() = repeat([Dict("a"=>1, "b"=>[1, "kirk"], "c"=>Dict("name"=>"chekov", "rank"=>100))], 5)
+make_json_dicts(n::Integer=1) = repeat([Dict("a"=>1, "b"=>[1, "kirk"], "c"=>Dict("name"=>"chekov", "rank"=>100))], n)
 
 testfilename(s::Symbol) = joinpath(@__DIR__,"data",string(s)*".parq")

@@ -1,7 +1,8 @@
 module Parquet2Tests
+__revise_mode__ = :eval  # required for Revise to work with ReTest
 
 using Parquet2
-using ReTest, Random, Dates
+using ReTest, Random, Dates, DecFP
 using Tables
 
 const ≐ = isequal
@@ -24,14 +25,54 @@ end
 
 
 @testset "reference" begin
-    @testset "std_rand_fastparquet" begin
-        table_compare(standard_test_table(), testload(:std_fastparquet))
-        table_compare(random_test_table(), testload(:rand_fastparquet))
+    @testset "std" begin
+        tbl = standard_test_table()
+        @testset "fastparquet" begin
+            table_compare(tbl, testload(:std_fastparquet))
+        end
+        @testset "pyarrow" begin
+            table_compare(tbl, testload(:std_pyarrow))
+        end
     end
 
-    @testset "std_rand_pyarrow" begin
-        table_compare(standard_test_table(), testload(:std_pyarrow))
-        table_compare(random_test_table(), testload(:rand_pyarrow))
+    @testset "rand" begin
+        tbl = random_test_table()
+        @testset "fastparquet" begin
+            table_compare(tbl, testload(:rand_fastparquet))
+        end
+        @testset "pyarrow" begin
+            table_compare(tbl, testload(:rand_pyarrow))
+        end
+    end
+
+    @testset "extratypes_fastparquet" begin
+        ds = testload(:extra_types_fastparquet)
+        tbl = Tables.columns(ds)
+        dct = make_json_dicts(1)[1]
+        @test all(==(dct), tbl.jsons)
+        @test all(==(dct), tbl.bsons)
+        @test tbl.jvm_timestamps == [DateTime(2022,3,8) + Day(i) + Minute(1) for i ∈ 0:4]
+        # note that fastparquet outputs these not as strings but arrays
+        vs = [b"a\0\0\0\0", b"ab\0\0\0", b"abc\0\0", b"abcd\0", b"abcde"]
+        @test tbl.fixed_strings == vs
+    end
+
+    @testset "extratypes_pyarrow" begin
+        ds = testload(:extra_types_pyarrow)
+        tbl = Tables.columns(ds)
+        @test all(x -> x isa DecFP.DecimalFloatingPoint, tbl.decimals)
+        @test tbl.decimals == Dec64[1.0, 2.1, 3.2, 4.3, 5.4]
+        @test tbl.dates == [Date(1990,1,i) for i ∈ 1:5]
+        @test tbl.times_of_day == [Time(i) for i ∈ 1:5]
+    end
+
+    @testset "hive_fastparquet" begin
+        ds = testload(:hive_fastparquet)
+        tbl = Tables.columns(ds)
+        @test tbl.A == string.([1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3])
+        @test tbl.B == [fill("alpha", 8); fill("beta", 4)]
+        @test tbl.data1 == 1.0:12.0
+        @test tbl.data2 ≐ [1:11; missing]
     end
 end
 

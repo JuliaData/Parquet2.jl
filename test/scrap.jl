@@ -8,7 +8,7 @@ using Parquet2: Fetcher, VectorFetcher, FetcherIO
 using Parquet2: BitUnpackVector
 using Parquet2: nrowgroups
 
-includet("generate.jl")
+includet("genparquet.jl")
 
 #ds = Dataset(joinpath(@__DIR__,"data","std_fastparquet.parq"))
 #ds = Dataset(joinpath(@__DIR__,"data","hive_fastparquet.parq","_metadata"))
