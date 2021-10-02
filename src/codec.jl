@@ -217,14 +217,14 @@ function decodehybrid(io::IO, ::Type{𝒯},
         h = Int(leb128decode(UInt32, io))
         h == 0 && break  # shouldn't happen, but maybe if you hit padding
         if iseven(h)
-            v = decoderle1(io, 𝒯, w, h >> 1)
+            v = decoderle1(io, 𝒯, w, min(h >> 1, ℓ - λ))
             λ += length(v)
             push!(vs, v)
         else
             h = h >> 1
             # this gives the number of bits to read; the factor of 8 is part of the spec
             η = 8h*w
-            v = decodebitpacked(io, 𝒯, η, w, min(ℓ, 8h))
+            v = decodebitpacked(io, 𝒯, η, w, min(ℓ - λ, 8h))
             λ += length(v)
             push!(vs, v)
         end

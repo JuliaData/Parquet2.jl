@@ -20,9 +20,11 @@ function pandas_compat_col(k, v)
     if occursin("dictionar", string(k))
         # only supporting these for ints right now
         any(ismissing, v) && (v = replace(v, missing=>nothing))
-        pandas.Series(v, dtype="Int64")
+        pandas.Series(v, dtype="category")
     elseif any(ismissing, v)
         pandas.Series(replace(v, missing=>nothing))
+    elseif occursin("ints", string(k)) && any(ismissing, v)
+        pandas.Series(replace(v, missing=>nothing), dtype="Int64")
     else
         v
     end
@@ -55,8 +57,8 @@ end
 
 function save_extra_types_fastparquet()
     df = pandas.DataFrame()
-    set!(df, "jsons", make_json_dicts())
-    set!(df, "bsons", make_json_dicts())
+    set!(df, "jsons", make_json_dicts(5))
+    set!(df, "bsons", make_json_dicts(5))
     set!(df, "jvm_timestamps", [DateTime(2022,3,8) + Day(i) + Minute(1) for i ∈ 0:4])
     set!(df, "fixed_strings", ["a", "ab", "abc", "abcd", "abcde"])
     set!(df, "bools", [false, true, true, false, true])
@@ -91,7 +93,7 @@ function save_hive_fastparquet()
                      )
 end
 
-function _pyarrow_compression_arg(tbl)
+function _compression_arg(tbl)
     cs = ["SNAPPY", "GZIP", "ZSTD"]
     o = Dict{String,Any}()
     for (i, (k,_)) ∈ enumerate(pairs(tbl))
@@ -101,25 +103,17 @@ function _pyarrow_compression_arg(tbl)
     o
 end
 
-function _fastparquet_compression_arg(tbl)
-    o = _pyarrow_compression_arg(tbl)
-    for (k,v) ∈ o
-        o[k] = Dict("type"=>v)
-    end
-    o
-end
-
 function save_compressed_fastparquet(tbl=standard_test_table())
     df = to_pandas(tbl)
     fastparquet.write(testfilename(:compressed_fastparquet), df,
-                      compression=_fastparquet_compression_arg(tbl),
+                      compression=_compression_arg(tbl),
                      )
 end
 
 function save_compressed_pyarrow(tbl=random_test_table())
     df = to_pandas(tbl)
     pyarrowq.write_table(pyarrow.Table.from_pandas(df), testfilename(:compressed_pyarrow), version="2.0",
-                         compression=_pyarrow_compression_arg(tbl),
+                         compression=_compression_arg(tbl),
                         )
 end
 
@@ -134,6 +128,8 @@ function save_all()
     save_extra_types_fastparquet()
     save_extra_types_pyarrow()
     save_hive_fastparquet()
+    save_compressed_fastparquet()
+    save_compressed_pyarrow()
 end
 
 

@@ -28,6 +28,9 @@ function Base.show(io::IO, c::Column)
     printstyled(io, "⫶ ", color=:blue)
     print(io, typeof(c), " ")
     show_nbytes(io, nbytes(c))
+    if c.compression_codec ≠ :uncompressed
+        print(io, " ($(c.compression_codec) compressed) ")
+    end
     printstyled(io, " (", nvalues(c), " rows)", color=:green)
     print(io, "\n\t")
     if isempty(c.pages)
