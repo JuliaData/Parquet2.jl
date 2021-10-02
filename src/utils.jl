@@ -154,6 +154,23 @@ Base.@propagate_inbounds function Base.getindex(v::PooledVector{Union{𝒯,Missi
 end
 
 
+"""
+    NameIndex
+
+A data structure for efficiently looking up ordinal values that can be indexed by either integers
+or strings.
+
+## Example
+```julia
+idx = NameIndex(["a", "b", "c"])
+
+idx[Int, 1] == 1
+idx[String, 1] == "a"
+
+idx[Int, "b"] == 2
+idx[String, "b"] == "b"
+```
+"""
 struct NameIndex
     names::Vector{String}
     rev::Dict{String,Int}

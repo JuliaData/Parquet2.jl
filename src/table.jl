@@ -1,8 +1,15 @@
 
+"""
+    ParquetTable
+
+Tables.jl compatible abstract type of parquet table-like objects, such as `Dataset` and `RowGroup`.
+"""
 abstract type ParquetTable end
 
 isnrowsknown(t::ParquetTable) = false
 
+#TODO:! replace this stuff with TableOperations.jl
+#... might need getproperty to do this
 
 struct Select{𝒯<:ParquetTable} <: ParquetTable
     table::𝒯

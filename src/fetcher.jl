@@ -1,4 +1,9 @@
 
+"""
+    Fetcher
+
+Abstract type for retrieving byte arrays from arbitrary sources.
+"""
 abstract type Fetcher end
 
 Base.getindex(f::Fetcher, ab::AbstractUnitRange) = fetch(f, ab)
@@ -6,7 +11,11 @@ Base.firstindex(f::Fetcher) = 1
 Base.lastindex(f::Fetcher) = length(f)
 
 
-# for guaranteeing a Vector{UInt8} for working in pages
+"""
+    PageBuffer
+
+Represents a view into a byte buffer that guarantees the underlying data is a `Vector{UInt8}`.
+"""
 struct PageBuffer
     v::Vector{UInt8}
     a::Int
@@ -21,6 +30,11 @@ Base.lastindex(pb::PageBuffer) = pb.b
 Base.length(pb::PageBuffer) = pb.b - pb.a + 1
 
 
+"""
+    GenericFetcher
+
+Wraps a function which fetches byte arrays to provide a `Fetcher` interface.
+"""
 struct GenericFetcher{ℱ} <: Fetcher
     ℓ::Int
     𝒻::ℱ
@@ -49,7 +63,6 @@ fetch(f::VectorFetcher, ab::AbstractUnitRange) = f.v[ab]
 
 PageBuffer(f::VectorFetcher, a::Integer, b::Integer) = PageBuffer(f.v, a, b)
 
-# TODO: the below is missing methods
 """
     FetcherIO <: IO
 
@@ -125,6 +138,12 @@ Fetcher(p::AbstractPath) = VectorFetcher(Mmap.mmap(p))
 Fetcher(p::AbstractString) = Fetcher(AbstractPath(p))
 
 
+"""
+    FileManager
+
+Data structure containing references to `Fetcher` objects providing an interface to access any file in
+a parquet file directory tree.  Is directory schema agnostic.
+"""
 struct FileManager{𝒫<:AbstractPath,ℱ<:Fetcher}
     main_path::𝒫  # this is guaranteed to be the path to main_fetcher
     main_fetcher::ℱ

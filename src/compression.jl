@@ -1,9 +1,24 @@
 
+"""
+    getcodecname(n::Integer)
+
+Get the name (`Symbol`) of the codec corresponding to the integer `n` in the parquet metadata schema.
+"""
 getcodecname(n::Integer) = thriftenum(Meta.CompressionCodec, n)
 
+"""
+    getcompressor(s::Symobl)
+
+Get the function `𝒻(::AbstractVector{UInt8})::AbstractVector{UInt8}` for compressing data to codec `s`.
+"""
 getcompressor(s::Symbol) = getcompressor(Val{s})
 getcompressor(n::Integer) = getcompressor(getcodecname(n))
 
+"""
+    getdecompressor(s::Symbol)
+
+Get the function `𝒻(::AbstractVector{UInt8})::AbstractVector{UInt8}` for decompressing data from codec `s`.
+"""
 getdecompressor(s::Symbol) = getdecompressor(Val{s})
 getdecompressor(n::Integer) = getdecompressor(getcodecname(n))
 

@@ -1,3 +1,9 @@
+"""
+    Parquet2
+
+Module for reading and writing binary data in the Apache
+[parquet format](https://github.com/apache/parquet-format).
+"""
 module Parquet2
 
 using Transducers, Tables, Dates, UUIDs, Mmap, StaticArrays, AbstractTrees, DataAPI, FilePathsBase
@@ -7,8 +13,8 @@ using Snappy, CodecZlib, CodecZstd
 
 using DataAPI: nrow, ncol
 
-
-using Debugger, Infiltrator
+#TODO: remove
+using Infiltrator
 
 
 const MAGIC = b"PAR1"
