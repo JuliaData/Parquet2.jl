@@ -15,5 +15,5 @@ getcompressor(::Type{Val{:uncompressed}}) = identity
 
 getdecompressor(::Type{Val{:uncompressed}}) = identity
 
-getcompressor(::Type{Val{:snappy}}) = Snappy.compress
-getdecompressor(::Type{Val{:snappy}}) = Snappy.uncompress
+getcompressor(::Type{Val{:snappy}}) = Snappy.compress ∘ Vector
+getdecompressor(::Type{Val{:snappy}}) = Snappy.uncompress ∘ Vector
