@@ -45,6 +45,18 @@ end
         end
     end
 
+    @testset "compressed" begin
+        tbl = standard_test_table()
+        @testset "fastparquet" begin
+            table_compare(tbl, testload(:compressed_fastparquet))
+        end
+        tbl = random_test_table()  # try to get a bit more variety in tests
+        #FIX:!!! something bad is happening reading some of the pyarrow columns
+        #@testset "pyarrow" begin
+        #    table_compare(tbl, testload(:compressed_pyarrow))
+        #end
+    end
+
     @testset "extratypes_fastparquet" begin
         ds = testload(:extra_types_fastparquet)
         tbl = Tables.columns(ds)

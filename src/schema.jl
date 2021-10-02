@@ -574,7 +574,7 @@ function Column(r::SchemaNode, c::Meta.Column, p::AbstractPath, f::Fetcher=Fetch
                                                thriftget(m, :index_page_offset, nothing),
                                                thriftget(m, :dict_page_offset, nothing),
                                                ColumnStatistics(n.type, c),
-                                               Page[], Symbol(m.codec), cmp, dcmp)
+                                               Page[], getcodecname(m.codec), cmp, dcmp)
 end
 
 struct PageIterator

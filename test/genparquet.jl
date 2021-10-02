@@ -91,6 +91,38 @@ function save_hive_fastparquet()
                      )
 end
 
+function _pyarrow_compression_arg(tbl)
+    cs = ["SNAPPY", "GZIP", "ZSTD"]
+    o = Dict{String,Any}()
+    for (i, (k,_)) ∈ enumerate(pairs(tbl))
+        c = cs[mod1(i, length(cs))]
+        o[string(k)] = c
+    end
+    o
+end
+
+function _fastparquet_compression_arg(tbl)
+    o = _pyarrow_compression_arg(tbl)
+    for (k,v) ∈ o
+        o[k] = Dict("type"=>v)
+    end
+    o
+end
+
+function save_compressed_fastparquet(tbl=standard_test_table())
+    df = to_pandas(tbl)
+    fastparquet.write(testfilename(:compressed_fastparquet), df,
+                      compression=_fastparquet_compression_arg(tbl),
+                     )
+end
+
+function save_compressed_pyarrow(tbl=random_test_table())
+    df = to_pandas(tbl)
+    pyarrowq.write_table(pyarrow.Table.from_pandas(df), testfilename(:compressed_pyarrow), version="2.0",
+                         compression=_pyarrow_compression_arg(tbl),
+                        )
+end
+
 
 function save_all()
     isdir("data") && rm("data", recursive=true, force=true)

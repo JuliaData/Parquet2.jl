@@ -17,3 +17,9 @@ getdecompressor(::Type{Val{:uncompressed}}) = identity
 
 getcompressor(::Type{Val{:snappy}}) = Snappy.compress ∘ Vector
 getdecompressor(::Type{Val{:snappy}}) = Snappy.uncompress ∘ Vector
+
+getcompressor(::Type{Val{:gzip}}) = v -> transcode(GzipCompressor, Vector(v))
+getdecompressor(::Type{Val{:gzip}}) = v -> transcode(GzipDecompressor, Vector(v))
+
+getcompressor(::Type{Val{:zstd}}) = v -> transcode(ZstdCompressor, Vector(v))
+getdecompressor(::Type{Val{:zstd}}) = v -> transcode(ZstdDecompressor, Vector(v))
