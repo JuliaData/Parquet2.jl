@@ -64,7 +64,7 @@ fetch(f::VectorFetcher, ab::AbstractUnitRange) = f.v[ab]
 PageBuffer(f::VectorFetcher, a::Integer, b::Integer) = PageBuffer(f.v, a, b)
 
 """
-    FetcherIO <: IO
+    FetchStream <: IO
 
 An `IO` stream that returns bytes from a [`Fetcher`](@ref) object by fetching chunks
 of a pre-determined size.  Will pull new data only on construction and when reading
@@ -72,7 +72,7 @@ requires unfetched data.
 
 ## Constructors
 ```julia
-FetcherIO(f::Fetcher, r::AbstractUnitRange, n::Integer=length(r))
+FetchStream(f::Fetcher, r::AbstractUnitRange, n::Integer=length(r))
 ```
 
 ## Arguments
@@ -80,34 +80,34 @@ FetcherIO(f::Fetcher, r::AbstractUnitRange, n::Integer=length(r))
 - `r`: a range giving the initial block of bytes.  will be fetched on construction
 - `n`: number of bytes to pull if new data needs to be pulled.
 """
-mutable struct FetcherIO{ℱ<:Fetcher} <: IO
+mutable struct FetchStream{ℱ<:Fetcher} <: IO
     fetcher::ℱ
     r::UnitRange{Int}
     n::Int  # number of bytes to pull
     io::IOBuffer
 end
 
-function FetcherIO(f::Fetcher, r::AbstractUnitRange, n::Integer=length(r))
+function FetchStream(f::Fetcher, r::AbstractUnitRange=1:DEFAULT_METADATA_FETCH_SIZE, n::Integer=length(r))
     r = first(r):min(length(f), last(r))
-    FetcherIO{typeof(f)}(f, r, n, IOBuffer(fetch(f, r), read=true, write=true))
+    FetchStream{typeof(f)}(f, r, n, IOBuffer(fetch(f, r), read=true, write=true))
 end
 
 """
-    positionindex(fio::FetcherIO)
+    positionindex(fio::FetchStream)
 
 Returns the index corresponding to the position of the local buffer, corresponding
 to the index of the *next* byte pulled.
 """
-positionindex(fio::FetcherIO) = first(fio.r) + position(fio.io)
+positionindex(fio::FetchStream) = first(fio.r) + position(fio.io)
 
-Base.position(fio::FetcherIO) = positionindex(fio) - 1
+Base.position(fio::FetchStream) = positionindex(fio) - 1
 
 """
-    fetchnext!(fio::FetcherIO)
+    fetchnext!(fio::FetchStream)
 
 Fetch the next block of data.
 """
-function fetchnext!(fio::FetcherIO)
+function fetchnext!(fio::FetchStream)
     mark(fio.io)
     seekend(fio.io)
     n = positionindex(fio)
@@ -118,24 +118,32 @@ function fetchnext!(fio::FetcherIO)
     fio
 end
 
-function Base.read(fio::FetcherIO, ::Type{UInt8})
+function Base.read(fio::FetchStream, ::Type{UInt8})
     last(fio.r) < positionindex(fio) < length(fio.fetcher) && fetchnext!(fio)
     read(fio.io, UInt8)
 end
 
-function Base.unsafe_read(fio::FetcherIO, p::Ptr{UInt8}, n::UInt)
+function Base.unsafe_read(fio::FetchStream, p::Ptr{UInt8}, n::UInt)
     m = min(positionindex(fio)+n-1, length(fio.fetcher))
     last(fio.r) < positionindex(fio) && fetchnext!(fio)
     unsafe_read(fio.io, p, n)
 end
 
-Base.eof(fio::FetcherIO) = positionindex(fio) > length(fio.fetcher)
+Base.eof(fio::FetchStream) = positionindex(fio) > length(fio.fetcher)
 
+Fetcher(io::IO) = IOFetcher(io)
 
-# extend this function for more path types
-Fetcher(p::AbstractPath) = VectorFetcher(Mmap.mmap(p))
+is_mmapable_path(p::AbstractPath) = false
+is_mmapable_path(p::SystemPath) = true
+
+function Fetcher(p::AbstractPath; use_mmap::Bool=is_mmapable_path(p))
+    v = use_mmap ? Mmap.mmap(p) : read(p)
+    VectorFetcher(v)
+end
 
 Fetcher(p::AbstractString) = Fetcher(AbstractPath(p))
+
+Fetcher(v::AbstractVector{UInt8}) = VectorFetcher(v)
 
 
 """
@@ -147,6 +155,7 @@ a parquet file directory tree.  Is directory schema agnostic.
 struct FileManager{𝒫<:AbstractPath,ℱ<:Fetcher}
     main_path::𝒫  # this is guaranteed to be the path to main_fetcher
     main_fetcher::ℱ
+    use_mmap::Bool
     fetchers::Dict{𝒫,ℱ}
 end
 
@@ -159,11 +168,29 @@ mainpath(fm::FileManager) = fm.main_path
 Base.get(fm::FileManager, p::AbstractPath) = get(fm.fetchers, abspath(p), fm.main_fetcher)
 Base.get(fm::FileManager) = fm.main_fetcher
 
-function addpath!(fm::FileManager, p::AbstractPath, f::Fetcher=Fetcher(p))
-    fm.fetchers[abspath(p)] = f
+function addpath!(fm::FileManager, p::AbstractPath)
+    fm.fetchers[abspath(p)] = Fetcher(p; fm.use_mmap)
 end
 
-function FileManager(p::AbstractPath, f::Fetcher=Fetcher(p))
+"""
+    FileManager(p::AbstractPath; use_mmap=true)
+
+Create a Parquet2 file manager for root path `p`, using memory mapping for opening all files if
+`use_mmap`.
+"""
+function FileManager(p::AbstractPath; use_mmap::Bool=is_mmapable_path(p))
     p = abspath(p)
-    FileManager{typeof(p),typeof(f)}(p, f, Dict{typeof(p),typeof(f)}())
+    f = Fetcher(p; use_mmap)
+    FileManager{typeof(p),typeof(f)}(p, f, use_mmap, Dict{typeof(p),typeof(f)}())
+end
+
+"""
+    FileManager(v::AbstractVector, other_buffers::AbstractDict)
+
+Create a Parquet2 file manager object directly only in-memory data.  Secondary buffers can be provided in a
+dictionary with keys that are strings or `AbstractPath` objects giving the paths of the other buffers as
+they would be specified in the parquet schema.
+"""
+function FileManager(v::AbstractVector{UInt8}, dct::AbstractDict=Dict())
+    FileManager(Path(), Fetcher(v), false, Dict{AbstractPath,Fetcher}(Path(k)=>v for (k,v) ∈ dct))
 end

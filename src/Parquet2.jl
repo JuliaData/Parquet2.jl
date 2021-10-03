@@ -20,6 +20,8 @@ using Infiltrator
 const MAGIC = b"PAR1"
 const FOOTER_LENGTH = 4
 
+const DEFAULT_METADATA_FETCH_SIZE = 2^16
+
 
 include("Metadata/Metadata.jl")
 import .Metadata; const Meta = Metadata

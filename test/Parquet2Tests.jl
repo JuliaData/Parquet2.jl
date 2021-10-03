@@ -16,7 +16,7 @@ testload(file::Symbol) = Parquet2.Dataset(testfilename(file))
 # this is deliberately broken into multiple tests to be more manageable
 function table_compare(df1, df2)
     cols1, cols2 = Tables.Columns.(Tables.columns.((df1, df2)))
-    @test propertynames(cols1) == propertynames(cols2)
+    @test collect(propertynames(cols1)) == collect(propertynames(cols2))
     for ((k1,v1), (k2,v2)) ∈ zip(pairs(cols1), pairs(cols2))
         @test string(k1) == string(k2)
         @test v1 ≐ v2
@@ -58,7 +58,7 @@ end
 
     @testset "extratypes_fastparquet" begin
         ds = testload(:extra_types_fastparquet)
-        tbl = Tables.columns(ds)
+        tbl = Tables.Columns(ds)
         dct = make_json_dicts(1)[1]
         @test all(==(dct), tbl.jsons)
         @test all(==(dct), tbl.bsons)
@@ -70,7 +70,7 @@ end
 
     @testset "extratypes_pyarrow" begin
         ds = testload(:extra_types_pyarrow)
-        tbl = Tables.columns(ds)
+        tbl = Tables.Columns(ds)
         @test all(x -> x isa DecFP.DecimalFloatingPoint, tbl.decimals)
         @test tbl.decimals == Dec64[1.0, 2.1, 3.2, 4.3, 5.4]
         @test tbl.dates == [Date(1990,1,i) for i ∈ 1:5]
@@ -79,15 +79,13 @@ end
 
     @testset "hive_fastparquet" begin
         ds = testload(:hive_fastparquet)
-        tbl = Tables.columns(ds)
+        tbl = Tables.Columns(ds)
         @test tbl.A == string.([1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3])
         @test tbl.B == [fill("alpha", 8); fill("beta", 4)]
         @test tbl.data1 == 1.0:12.0
         @test tbl.data2 ≐ [1:11; missing]
     end
 end
-
-#TODO: add tests for column selection
 
 
 end

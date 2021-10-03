@@ -27,18 +27,18 @@ function Dataset(fm::FileManager; support_legacy::Bool=true)
     Dataset{typeof(fm)}(fm, m, r, rgs, nidx, ptree, pnames, unpack_thrift_metadata(m))
 end
 
-function Dataset(p::AbstractPath; kw...)
+function Dataset(p::AbstractPath; use_mmap::Bool=is_mmapable_path(p), kw...)
     if isdir(p)
         p = joinpath(p, "_metadata")
         isfile(p) || throw(ArgumentError("directory $(dirname(p)) does not contain a parquet metadata file"))
     elseif !isfile(p)
         throw(ArgumentError("$p does not exist"))
     end
-    Dataset(FileManager(p); kw...)
+    Dataset(FileManager(p; use_mmap); kw...)
 end
 Dataset(p::AbstractString; kw...) = Dataset(AbstractPath(p); kw...)
-Dataset(io::IO; kw...) = Dataset(nothing, Fetcher(io); kw...)
-Dataset(v::AbstractVector{UInt8}; kw...) = Dataset(nothing, Fetcher(v); kw...)
+Dataset(io::IO; kw...) = Dataset(FileManager(read(io)); kw...)
+Dataset(v::AbstractVector{UInt8}; kw...) = Dataset(FileManager(v); kw...)
 
 FileManager(ds::Dataset) = ds.file_manager
 

@@ -492,6 +492,7 @@ struct Column{𝒯<:ParquetType,𝒮<:ParquetBitsType,ℱ<:Fetcher}
     basetype::𝒮
     file_path::AbstractPath
     fetcher::ℱ
+    metadata_fetch_size::Int
     schema_path::Vector{String}
     schema::SchemaNode
     node::SchemaNode{𝒯}
@@ -558,7 +559,8 @@ end
 metadata(col::Column) = col.metadata
 metadata(col::Column, k::AbstractString) = metadata(col)[k]
 
-function Column(r::SchemaNode, c::Meta.Column, p::AbstractPath, f::Fetcher=Fetcher(p))
+function Column(r::SchemaNode, c::Meta.Column, p::AbstractPath, f::Fetcher=Fetcher(p);
+                metadata_fetch_size::Integer=DEFAULT_METADATA_FETCH_SIZE)
     m = c.meta_data
     schp = m.path_in_schema
     n = r[schp]
@@ -566,7 +568,7 @@ function Column(r::SchemaNode, c::Meta.Column, p::AbstractPath, f::Fetcher=Fetch
     meta = unpack_thrift_metadata(m)
     cmp = getcompressor(m.codec)
     dcmp = getdecompressor(m.codec)
-    Column{typeof(n.type),typeof(t),typeof(f)}(n.type, t, p, f, schp, r, n,
+    Column{typeof(n.type),typeof(t),typeof(f)}(n.type, t, p, f, metadata_fetch_size, schp, r, n,
                                                initial_page_offset(c)+1, m.num_values,
                                                m.total_uncompressed_size,
                                                m.total_compressed_size,
@@ -579,9 +581,6 @@ end
 
 struct PageIterator
     col::Column
-    metadata_fetch_size::Int
-
-    PageIterator(col::Column, n::Integer=2048) = new(col, n)
 end
 
 filepath(piter::PageIterator) = filepath(piter.col)
@@ -593,7 +592,7 @@ Base.IteratorSize(::PageIterator) = Base.SizeUnknown()
 
 function Base.iterate(piter::PageIterator, idx::Integer=startindex(piter))
     idx ≥ endindex(piter) && return nothing
-    fio = FetcherIO(piter.col.fetcher, idx:(idx+piter.metadata_fetch_size))
+    fio = FetchStream(piter.col.fetcher, idx:(idx+piter.col.metadata_fetch_size))
     ph, δ = readthriftδ(fio, Meta.PageHeader)
     a = idx + δ
     b = a + pagelength(ph) - 1
@@ -601,9 +600,9 @@ function Base.iterate(piter::PageIterator, idx::Integer=startindex(piter))
     p, b+1
 end
 
-function pages!(col::Column; metadata_fetch_size::Integer=2048)
+function pages!(col::Column)
     empty!(col.pages)
-    for p ∈ PageIterator(col, metadata_fetch_size)
+    for p ∈ PageIterator(col)
         push!(col.pages, p)
     end
     col.pages
@@ -722,7 +721,12 @@ end
 
 columnnames(n::PartitionNode) = PreOrderDFS(n) |> Filter(ν -> !ν.is_root) |> Map(ν -> ν.name) |> Unique() |> collect
 
-PartitionNode(fm::FileManager) = PartitionNode(dirname(fm))
+PartitionNode() = PartitionNode(true, Path(), "", "", PartitionNode{typeof(Path())}[])
+
+function PartitionNode(fm::FileManager) 
+    dir = dirname(fm)
+    isempty(dir) ? PartitionNode() : PartitionNode(dir)
+end
 
 
 struct RowGroup{ℱ<:FileManager} <: ParquetTable
