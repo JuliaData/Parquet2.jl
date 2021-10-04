@@ -16,9 +16,9 @@ function Base.push!(ds::Dataset, rg::RowGroup)
 end
 
 function Dataset(fm::FileManager; support_legacy::Bool=true)
-    f = get(fm)
-    isparquet(f) || error("invalid parquet Dataset $p")
-    m = readmeta(f)
+    v = get(fm)
+    isparquet(v) || error("invalid parquet Dataset $p")
+    m = readmeta(v)
     r = SchemaNode(m.schema; support_legacy)
     ptree = PartitionNode(fm)
     pnames = OrderedSet(columnnames(ptree))
@@ -57,19 +57,20 @@ nbytes(ds::Dataset) = ds |> FileManager |> get |> length
 
 _min_parquet_size() = 2*length(MAGIC) + FOOTER_LENGTH
 
-isparquet(f::Fetcher) = f[1:length(MAGIC)] == MAGIC && length(f) ≥ _min_parquet_size()
+isparquet(v::CacheVector) = v[1:length(MAGIC)] == MAGIC && length(v) ≥ _min_parquet_size()
 
-function readmetalength(f::Fetcher)
-    j = length(f) - length(MAGIC) - FOOTER_LENGTH + 1
-    only(reinterpret(Int32, f[j:(j+3)]))
+function readmetalength(v::CacheVector)
+    j = length(v) - length(MAGIC) - FOOTER_LENGTH + 1
+    only(reinterpret(Int32, v[j:(j+3)]))
 end
 readmetalength(ds::Dataset) = readmetalength(ds.metadata_fetcher)
 
-function readmeta(f::Fetcher)
-    ℓ = readmetalength(f)
-    a = length(f) - length(MAGIC) - FOOTER_LENGTH - ℓ + 1
-    # the below copies because Thrift.jl require it
-    m = readthrift(Vector(f[a:end]), Meta.FileMetaData)
+function readmeta(v::CacheVector)
+    ℓ = readmetalength(v)
+    a = length(v) - length(MAGIC) - FOOTER_LENGTH - ℓ + 1
+    # this is not an ideal way of doing it but thrift is a pain in the ass and the
+    # metadata is nearly at the end anyway
+    m = readthrift(v[a:end], Meta.FileMetaData)
     @debug("read parquet Dataset metadata")
     m
 end

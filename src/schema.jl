@@ -484,15 +484,12 @@ end
 
 Base.view(p::Page, δ::Integer=0) = view(p.buffer, δ)
 
-#TODO: rewrite this to store all metadata, don't see the point in not doing that
-
 # this can have arbitrarily many pages, in newer versions there is a page index
 struct Column{𝒯<:ParquetType,𝒮<:ParquetBitsType,ℱ<:Fetcher}
     type::𝒯
     basetype::𝒮
     file_path::AbstractPath
-    fetcher::ℱ
-    metadata_fetch_size::Int
+    data::CacheVector{ℱ}
     schema_path::Vector{String}
     schema::SchemaNode
     node::SchemaNode{𝒯}
@@ -523,8 +520,6 @@ nbytes(col::Column) = col.compressed_ℓ
 
 startindex(col::Column) = col.startindex
 endindex(col::Column) = startindex(col) + nbytes(col) - 1
-
-fetch(col::Column) = fetch(col.fetcher, startindex(col):endindex(col))
 
 parqtype(col::Column) = col.type
 parqbasetype(col::Column) = col.basetype
@@ -559,8 +554,7 @@ end
 metadata(col::Column) = col.metadata
 metadata(col::Column, k::AbstractString) = metadata(col)[k]
 
-function Column(r::SchemaNode, c::Meta.Column, p::AbstractPath, f::Fetcher=Fetcher(p);
-                metadata_fetch_size::Integer=DEFAULT_METADATA_FETCH_SIZE)
+function Column(r::SchemaNode, c::Meta.Column, p::AbstractPath, v::CacheVector)
     m = c.meta_data
     schp = m.path_in_schema
     n = r[schp]
@@ -568,15 +562,15 @@ function Column(r::SchemaNode, c::Meta.Column, p::AbstractPath, f::Fetcher=Fetch
     meta = unpack_thrift_metadata(m)
     cmp = getcompressor(m.codec)
     dcmp = getdecompressor(m.codec)
-    Column{typeof(n.type),typeof(t),typeof(f)}(n.type, t, p, f, metadata_fetch_size, schp, r, n,
-                                               initial_page_offset(c)+1, m.num_values,
-                                               m.total_uncompressed_size,
-                                               m.total_compressed_size,
-                                               meta, m.data_page_offset,
-                                               thriftget(m, :index_page_offset, nothing),
-                                               thriftget(m, :dict_page_offset, nothing),
-                                               ColumnStatistics(n.type, c),
-                                               Page[], getcodecname(m.codec), cmp, dcmp)
+    Column{typeof(n.type),typeof(t),fetchertype(v)}(n.type, t, p, v, schp, r, n,
+                                                    initial_page_offset(c)+1, m.num_values,
+                                                    m.total_uncompressed_size,
+                                                    m.total_compressed_size,
+                                                    meta, m.data_page_offset,
+                                                    thriftget(m, :index_page_offset, nothing),
+                                                    thriftget(m, :dict_page_offset, nothing),
+                                                    ColumnStatistics(n.type, c),
+                                                    Page[], getcodecname(m.codec), cmp, dcmp)
 end
 
 struct PageIterator
@@ -592,11 +586,11 @@ Base.IteratorSize(::PageIterator) = Base.SizeUnknown()
 
 function Base.iterate(piter::PageIterator, idx::Integer=startindex(piter))
     idx ≥ endindex(piter) && return nothing
-    fio = FetchStream(piter.col.fetcher, idx:(idx+piter.col.metadata_fetch_size))
+    fio = CacheIO(piter.col.data, idx-1)
     ph, δ = readthriftδ(fio, Meta.PageHeader)
     a = idx + δ
     b = a + pagelength(ph) - 1
-    p = Page(ph, PageBuffer(piter.col.fetcher, a, b))
+    p = Page(ph, PageBuffer(piter.col.data, a, b))
     p, b+1
 end
 
@@ -723,7 +717,7 @@ columnnames(n::PartitionNode) = PreOrderDFS(n) |> Filter(ν -> !ν.is_root) |> M
 
 PartitionNode() = PartitionNode(true, Path(), "", "", PartitionNode{typeof(Path())}[])
 
-function PartitionNode(fm::FileManager) 
+function PartitionNode(fm::FileManager)
     dir = dirname(fm)
     isempty(dir) ? PartitionNode() : PartitionNode(dir)
 end
@@ -748,12 +742,12 @@ function _construct_column(r::SchemaNode, c::Meta.Column, fm::FileManager)
     p = thriftget(c, :file_path, "")
     if isempty(p)
         p = mainpath(fm)
-        f = get(fm)
+        v = get(fm)
     else
         p = joinpath(fm, p)
-        f = addpath!(fm, p)
+        v = addpath!(fm, p)
     end
-    Column(r, c, p, f)
+    Column(r, c, p, v)
 end
 
 # determine if the row group is part of a hive partition schema

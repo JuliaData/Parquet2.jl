@@ -12,4 +12,5 @@ using Parquet2: nrowgroups
 includet("genparquet.jl")
 
 
-ds = testload(:std_fastparquet)
+ds = testload(:std_pyarrow)
+
