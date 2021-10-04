@@ -16,6 +16,8 @@ function S3Fetcher(path::S3Path)
 end
 S3Fetcher(str::AbstractString) = S3Fetcher(S3Path(str))
 
-#TODO: finish!
+Base.length(f::S3Fetcher) = f.nbytes
+
+
 
 end

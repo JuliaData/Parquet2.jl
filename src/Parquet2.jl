@@ -7,7 +7,7 @@ Module for reading and writing binary data in the Apache
 module Parquet2
 
 using Transducers, Tables, Dates, UUIDs, Mmap, StaticArrays, AbstractTrees, DataAPI, FilePathsBase
-using BitIntegers, Thrift, DiskArrays, FillArrays, LazyArrays, OrderedCollections, DecFP, JSON3, LightBSON
+using BitIntegers, Thrift, LRUCache, FillArrays, LazyArrays, OrderedCollections, DecFP, JSON3, LightBSON
 #compression codecs
 using Snappy, CodecZlib, CodecZstd
 

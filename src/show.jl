@@ -1,4 +1,14 @@
 
+function Base.show(io::IO, ::MIME"text/plain", v::CacheVector)
+    show(io, typeof(v))
+    print(io, " of length ", length(v), "; ")
+    print(io, " (subset length: ", v.subset_length, ") ")
+    print(io, " (subsets loaded: ", ncached(v), ") ")
+    isempty(v.cache) || print(io, " (bytes loaded: ", values(v.cache) |> Map(length) |> sum, ")")
+    nothing
+end
+Base.show(io::IO, v::CacheVector) = show(io, MIME("text/plain"), v)
+
 
 show_nbytes(io::IO, n::Integer) = print(io, "(", n, " bytes)")
 
