@@ -302,7 +302,7 @@ function addpath!(fm::FileManager, p::AbstractPath, v::CacheVector)
     fm.aux[abspath(p)] = v
 end
 function addpath!(fm::FileManager, p::SystemPath)
-    f = _file_system_fetcher(p, use_mmap=fm.use_mmap)
+    f = _file_system_fetcher(p, fm.use_mmap)
     addpath!(fm, p, CacheVector(f; fm.cachevector_args...))
 end
 function addpath!(fm::FileManager, p::AbstractPath)
@@ -321,6 +321,7 @@ function FileManager(p::AbstractPath, f::Fetcher=Fetcher(abspath(p)); use_mmap::
     FileManager{typeof(p),fetchertype(v),typeof(kw)}(p, v, kw, use_mmap, Dict{typeof(p),typeof(v)}())
 end
 function FileManager(p::SystemPath; use_mmap::Bool=is_mmapable_path(p), kw...)
+    f = _file_system_fetcher(p, use_mmap)
     FileManager(p, f; use_mmap, kw...)
 end
 

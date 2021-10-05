@@ -22,7 +22,8 @@ end
 
 function Base.show(io::IO, t::ParquetTable)
     printstyled(io, "≔ ", color=:blue)
-    print(io, typeof(t), " ")
+    str = split(sprint(show, typeof(t)), "{")[1]
+    print(io, str, " ")
     show_nbytes(io, nbytes(t))
     isnrowsknown(t) && printstyled(io, " (", nrow(t), " rows)", color=:green)
     print(io, "\n")
