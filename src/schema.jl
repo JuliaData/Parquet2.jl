@@ -20,6 +20,11 @@ function decompose(x::UInt96)
 end
 
 
+"""
+    ParquetType
+
+Describes a type specified by the parquet standard metadata.
+"""
 abstract type ParquetType end
 
 # for non-leaf nodes
@@ -184,6 +189,13 @@ function _thrift_extract_from_union(u)
     end
 end
 
+"""
+    parqbasetype(s)
+
+Gets the parquet type of the underlying bit representation of an object when it is stored in a parquet file.
+The possible types are described in the parquet specification
+[here](https://github.com/apache/parquet-format/blob/master/Encodings.md#plain-plain--0).
+"""
 function parqbasetype(s::Meta.SchemaElement)
     hasproperty(s, :_type) || return ParqNoType()
     parqbasetype(s._type, thriftget(s, :type_length, 0))
@@ -264,6 +276,14 @@ function _legacy_parqtype(s::Meta.SchemaElement)
     end
 end
 
+"""
+    parqtype(s)
+
+Gets the [`ParquetType`](@ref) for elements of the object `s`, e.g. a [`Column`](@ref) or [`SchemaNode`](@ref).
+See
+[this section](https://github.com/apache/parquet-format/blob/master/Encodings.md)
+of the parquet specification.
+"""
 function parqtype(s::Meta.SchemaElement;
                   support_legacy::Bool=true)
     if support_legacy && thriftget(s, :_type, -1) == 3
@@ -290,6 +310,12 @@ function parqtype(s::Meta.SchemaElement;
     end
 end
 
+"""
+    SchemaNode
+
+Represents a single node in a parquet schema tree.  Statisfies the
+[`AbstractTrees`](https://github.com/JuliaCollections/AbstractTrees.jl) interface.
+"""
 struct SchemaNode{𝒯<:ParquetType}
     name::String
     type::𝒯
@@ -401,8 +427,22 @@ function ColumnStatistics(t::ParquetType, c::Meta.Column)
     ColumnStatistics{𝒯}(mn, mx, thriftget(c, :null_count, nothing), thriftget(c, :distinct_count, nothing))
 end
 
+"""
+    PageHeader
+
+Abstract type for parquet format page headers.
+
+See the description of pages in the specification
+[`here`](https://github.com/apache/parquet-format#data-pages).
+"""
 abstract type PageHeader end
 
+"""
+    DataPageHeader <: PageHeader
+
+Header for a page of data.  This type stores metadata for either the newer `DataHeaderV2` or
+legacy `DataHeader`.
+"""
 struct DataPageHeader <: PageHeader
     n::Int
     nmissing::Union{Nothing,Int}
@@ -421,6 +461,11 @@ function DataPageHeader(h::Meta.DataPageHeaderV2)
                    thriftget(h, :is_compressed, true))
 end
 
+"""
+    DictionaryPageHeader <: PageHeader
+
+Header for pages storing dictionary reference values.
+"""
 struct DictionaryPageHeader <: PageHeader
     n::Int
     encoding::Symbol
@@ -450,6 +495,12 @@ end
 encoding(h::PageHeader) = h.encoding
 
 
+"""
+    Page
+
+Object containing metadata for parquet pages.  These are esesentially subsets of the data of a column.
+The raw data contained in the page can be accessed with `view(page)`.
+"""
 struct Page{ℰ,ℋ<:PageHeader}
     header::ℋ
     ℓ::Int
@@ -484,7 +535,30 @@ end
 
 Base.view(p::Page, δ::Integer=0) = view(p.buffer, δ)
 
-# this can have arbitrarily many pages, in newer versions there is a page index
+"""
+    Column
+
+Data structure for organizing metadata and loading data of a parquet column object.  These columns are the segments
+of columns referred to by individual row groups, not necessarily the entire columns of the master table schema.
+As such, these will have the same type of the columns in the full table but not necessarily the same number of
+values.
+
+## Usage
+```julia
+c = rg[n]  # returns nth `Column` from row group
+c = rg["column_name"]  # retrieve by name
+
+Parquet2.pages!(c)  # infer page schema of columns
+
+Parquet2.name(c)  # get the name of c
+
+Parquet2.filepath(c)  # get the path of the file containing c
+
+v = Parquet2.load(c)  # load column values as a lazy AbstractVector
+
+v[:]  # fully load values into memory
+```
+"""
 struct Column{𝒯<:ParquetType,𝒮<:ParquetBitsType,ℱ<:Fetcher}
     type::𝒯
     basetype::𝒮
@@ -513,6 +587,12 @@ Base.Dict(kv::AbstractVector{<:Meta.KeyValue}) = Dict{String,String}(Pair.(kv))
 
 name(col::Column) = col.node.name
 
+"""
+    filepath(col::Column)
+
+Returns the (relative) path of the file in which the column resides.  Typically this file contains the entire
+`RowGroup` but this is not required by the specification.
+"""
 filepath(col::Column) = col.file_path
 
 # pretty sure this is always true, but it makes me a bit nervous
@@ -524,17 +604,52 @@ endindex(col::Column) = startindex(col) + nbytes(col) - 1
 parqtype(col::Column) = col.type
 parqbasetype(col::Column) = col.basetype
 
+"""
+    juliatype(col::Column)
+
+Get the element type of the `AbstractVector` the column is loaded into *ignoring missings*.
+For example, if the eltype is `Union{Int,Missing}` this will return `Int`.
+
+See [`juliamissingtype`](@ref) for the exact type.
+"""
 juliatype(col::Column) = juliatype(parqtype(col))
+
+"""
+    juliabasetype(col::Column)
+
+Get the Julia type of the underlying binary representation of the elements of the `Column`.  For example, this
+is `Vector{UInt8}` for strings.
+"""
 juliabasetype(col::Column) = juliatype(parqbasetype(col))
 
+"""
+    juliamissingtype(col::Column)
+
+Returns the element type of the `AbstractVector` that is returned on `load(col)`.
+"""
 function juliamissingtype(col::Column)
     col.node.hasnulls ? Union{Missing,juliatype(col)} : juliatype(col)
 end
 
+"""
+    nvalues(col::Column)
+
+Returns the number of values in the column (i.e. number of rows).
+"""
 nvalues(col::Column) = col.n
 
+"""
+    iscompressed(col::Column)
+
+Whether the column is compressed.
+"""
 iscompressed(col::Column) = col.ℓ ≠ col.compressed_ℓ
 
+"""
+    isdictencoded(col::Column)
+
+Whether the column is dictionary encoded.
+"""
 isdictencoded(col::Column) = any(p -> p.header isa DictionaryPageHeader, pages(col))
 
 # this only works from the root node for now
@@ -573,6 +688,14 @@ function Column(r::SchemaNode, c::Meta.Column, p::AbstractPath, v::CacheVector)
                                                     Page[], getcodecname(m.codec), cmp, dcmp)
 end
 
+
+"""
+    PageIterator
+
+Object for iterating through pages of a column.  Executing the iteration is essentially binary schema discovery
+and may invoke reading from the data source.  Normally once a full iteration has been performed `Page` objects
+are stored by the `Column` making future access cheaper and this object can be discarded.
+"""
 struct PageIterator
     col::Column
 end
@@ -594,6 +717,14 @@ function Base.iterate(piter::PageIterator, idx::Integer=startindex(piter))
     p, b+1
 end
 
+"""
+    pages!(col::Column)
+
+Infer the binary schema of the column pages and store `Page` objects that store references to data page locations.
+This function should typically be called only once as the objects discovered by this store all needed metadata.
+Calling this may invoke calls to retrieve data from the source.  After calling this all data for the column is
+guaranteed to be stored in memory.
+"""
 function pages!(col::Column)
     empty!(col.pages)
     for p ∈ PageIterator(col)
@@ -601,11 +732,29 @@ function pages!(col::Column)
     end
     col.pages
 end
+
+"""
+    pages(col::Column)
+
+Accesses the pages of the column, loading them if they are not already loaded.  See [`pages!`](@ref) which is
+called by this in cases where pages are not already discovered.
+"""
 pages(col::Column) = isempty(col.pages) ? pages!(col) : col.pages
 
+"""
+    npages(col::Column)
+
+Get the number of pages of the column.
+"""
 npages(col::Column) = length(pages(col))
 
 
+"""
+    PageLoader
+
+Object which wraps a [`Column`](@ref) and [`Page`](@ref) for loading data.  This is the object from which
+all parquet data beneath the metadata is ultimately loaded.
+"""
 mutable struct PageLoader{𝒯<:ParquetType,𝒮<:ParquetBitsType,ℱ,
                           ℰ,ℋ<:PageHeader,𝒱<:AbstractVector{UInt8}}
     column::Column{𝒯,𝒮,ℱ}
@@ -662,6 +811,12 @@ isdictpool(pl::PageLoader) = pl.page.header isa DictionaryPageHeader
 hasnullmask(pl::PageLoader, md::Integer=maxdeflevel(pl)) = md ≥ 1 && !isdictpool(pl)
 
 
+"""
+    PartitionNode
+
+Representation of a node in a hive parquet schema partition tree.  Sastisfies the
+[AbstractTrees](https://github.com/JuliaCollections/AbstractTrees.jl) interface.
+"""
 struct PartitionNode{𝒫<:AbstractPath}
     is_root::Bool
     path::𝒫
@@ -723,6 +878,39 @@ function PartitionNode(fm::FileManager)
 end
 
 
+"""
+    RowGroup <: ParquetTable
+
+A piece of a parquet table.  All parquet files are organized into 1 or more `RowGroup`s each of which is a table
+in and of itself.  `RowGroup` satisfies the [Tables.jl](https://tables.juliadata.org/dev/) columnar interface.
+Therefore, all row groups can be used as tables just like full [`Dataset`](@ref)s.  Typically different `RowGroup`s
+are stored in different files and each file constitutes and entire `RowGroup`, though this is not enforced
+by the specification or Parquet2.jl.  It is not expected for users to construct tables as their schema is
+constructed from parquet metadata.
+
+[`Dataset`](@ref)s are indexable collections of `RowGroup`s.
+
+## Usage
+```julia
+ds = Dataset("/path/to/parquet")
+
+length(ds)  # gives the number of row groups
+
+rg = ds[1]  # get first row group
+
+c = rg[1]  # get first column
+c = rg["column_name"]  # or by name
+
+for c ∈ rg  # RowGroups are indexable collections of columns
+    println(name(c))
+end
+
+df = DataFrame(rg)  # RowGroups are bonified columnar tables themselves
+
+# use TableOperations.jl to load only selected columns
+df1 = rg |> TableOperations.select(:col1, :col2) |> DataFrame
+```
+"""
 struct RowGroup{ℱ<:FileManager} <: ParquetTable
     file_manager::ℱ
     schema::SchemaNode

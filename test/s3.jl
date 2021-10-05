@@ -1,11 +1,14 @@
 using Parquet2, Tables, Minio, AWSS3, FilePathsBase
+using Parquet2: Dataset
 
-include(joinpath(@__DIR__,"ParquetS3.jl"))
+include(joinpath(@__DIR__,"..","src","ParquetS3.jl"))
 
-using .ParquetS3
+using .ParquetS3: S3Fetcher
 
 
-s = Minio.Server(joinpath(@__DIR__,"data"))
+s = Minio.Server(@__DIR__)
 run(s, wait=false)
 
 cfg = MinioConfig("http://localhost:9000", username="minioadmin", password="minioadmin")
+
+AWSS3.AWS.global_aws_config(cfg)

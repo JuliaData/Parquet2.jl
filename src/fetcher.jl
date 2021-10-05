@@ -2,13 +2,30 @@
 """
     Fetcher
 
-Abstract type for retrieving byte arrays from arbitrary sources.
+Abstract type for retrieving byte arrays from arbitrary sources.  Used by [`CacheVector`](@ref) for
+retrieving data.  Each `Fetcher` represents a single object (i.e. addressable in a contiguous range) of a
+file-system or file-system-like interface.
+
+## Fetcher Interface
+
+### Required Methods
+- `Parquet2.fetch(f, ab::AbstractUnitRange)`: Retrieve a `Vector{UInt8}` identical to bytes `a:b`
+    (1-based index, inclusive) of the underlying object.
+- `Base.length(f)`: The total number of bytes of the object the fetcher fetches data from.
+
+### Optional Methods
+- `Fetcher(p::AbstractPath)`: Defines an appropriate fetcher for the path type.
+- `PageBuffer(f, a::Integer, b::Integer)`: An object for accessing views of the underlying data.  The provided
+    buffer *must* be a `Vector{UInt8}`.  The definition defaults to `PageBuffer(fetch(f, a:b), a, b)`.
+    See [`PageBuffer`](@ref).
 """
 abstract type Fetcher end
 
 Base.getindex(f::Fetcher, ab::AbstractUnitRange) = fetch(f, ab)
 Base.firstindex(f::Fetcher) = 1
 Base.lastindex(f::Fetcher) = length(f)
+
+Base.close(::Fetcher) = nothing
 
 
 """
@@ -29,6 +46,7 @@ Base.lastindex(pb::PageBuffer) = pb.b
 
 Base.length(pb::PageBuffer) = pb.b - pb.a + 1
 
+PageBuffer(f::Fetcher, a::Integer, b::Integer) = PageBuffer(fetch(f, a:b), a, b)
 
 """
     GenericFetcher
@@ -44,9 +62,34 @@ Base.length(f::GenericFetcher) = f.ℓ
 
 fetch(f::GenericFetcher, ab::AbstractUnitRange) = f.𝒻(ab)
 
-PageBuffer(f::GenericFetcher, a::Integer, b::Integer) = PageBuffer(f.𝒻(a:b), a, b)
+
+"""
+    IOFetcher <: Fetcher
+
+Provides a `Fetcher` interface for an `IO` stream object.
+"""
+struct IOFetcher{ℐ<:IO} <: Fetcher
+    io::ℐ
+    ℓ::Integer
+end
+
+Base.length(f::IOFetcher) = f.ℓ
+
+Base.close(f::IOFetcher) = close(f.io)
+
+function fetch(f::IOFetcher, ab::AbstractUnitRange)
+    seek(f.io, a-1)
+    read(f.io, length(ab))
+end
+
+IOFetcher(p::AbstractPath) = IOFetcher(open(p), diskusage(p))
 
 
+"""
+    VectorFetcher <: Fetcher
+
+Provides a `Fetcher` interface for an in-memory (or memory-mapped) array.
+"""
 struct VectorFetcher <: Fetcher
     v::Vector{UInt8}
 end
@@ -66,17 +109,32 @@ PageBuffer(f::VectorFetcher, a::Integer, b::Integer) = PageBuffer(f.v, a, b)
 is_mmapable_path(p::AbstractPath) = false
 is_mmapable_path(p::SystemPath) = true
 
-function Fetcher(p::AbstractPath; use_mmap::Bool=is_mmapable_path(p))
-    v = use_mmap ? Mmap.mmap(p) : read(p)
-    VectorFetcher(v)
-end
+Fetcher(p::AbstractPath) = VectorFetcher(v)
 
 Fetcher(p::AbstractString) = Fetcher(AbstractPath(p))
 
 Fetcher(v::AbstractVector{UInt8}) = VectorFetcher(v)
 
 
-#TODO: when doing docs, be sure to note how performance much better for very large subsets
+"""
+    CacheVector <: AbstractVector{UInt8}
+
+An array that automatically caches blocks of data.  The envisioned use case is selectively reading subsets of a large
+remote file.  Contains a [`Fetcher`](@ref) object for retrieving data to be cached.
+
+Note that the performance of indexing `CacheVector` is quite poor for single indices.  It is intended that
+`CacheVector` is indexed by the largest subsets possible.
+
+## Constructors
+```julia
+CacheVector(f::Fetcher; subset_length=default_subset_length(f), max_subsets=typemax(Int), preload=false)
+```
+
+## Arguments
+- `f`: [`Fetcher`](@ref) object for retrieving data.
+- `subset_length::Integer`: the length of each subset. This controls the size of blocks retrieved in a single call.
+- `max_subsets::Integer`: the number of subsets that can be stored before they start to be evicted.
+"""
 struct CacheVector{ℱ} <: AbstractArray{UInt8,1}
     cache::LRU{UnitRange{Int},Vector{UInt8}}
     subset_length::Int
@@ -131,7 +189,13 @@ fetchertype(v::CacheVector{ℱ}) where {ℱ} = ℱ
 
 Base.getindex(v::CacheVector, ::Colon) = getindex(v, firstindex(v):lastindex(v))
 
-default_subset_length(f::Fetcher) = 2^16  # 64 kB
+"""
+    default_subset_length(f::Fetcher)
+
+Sets the default length of subsets pulled by a [`Fetcher`](@ref) object.  This should be defined when
+implementing new `Fetcher`s.
+"""
+default_subset_length(f::Fetcher) = 100*1024^2  # ∼100 MB
 default_subset_length(f::VectorFetcher) = length(f)
 
 ncached(v::CacheVector) = length(v.cache)
@@ -145,6 +209,7 @@ end
 function CacheVector(f::Fetcher;
                      subset_length::Integer=default_subset_length(f),
                      max_subsets::Integer=typemax(Int),
+                     preload::Bool=false,
                     )
     _CacheVector_nopreload(f; subset_length, max_subsets)
 end
@@ -220,11 +285,28 @@ mainpath(fm::FileManager) = fm.main_path
 Base.get(fm::FileManager, p::AbstractPath) = get(fm.aux, abspath(p), fm.main)
 Base.get(fm::FileManager) = fm.main
 
+_file_system_fetcher(p::AbstractPath, use_mmap::Bool=true) = use_mmap ? Fetcher(Mmap.mmap(p)) : IOFetcher(p)
+
+# handle closing in cases where file handles are opened
+function Base.close(fm::FileManager)
+    close(fm.main.fetcher)
+    values(fm.aux) |> Map(v -> v.fetcher) |> Map(close) |> foldxl(right)
+end
+
+"""
+    addpath!(fm::FileManager, p::AbstractPath)
+
+Add the path of a file object to be managed.  Data will be retrieved with a `Fetcher(p)`.
+"""
 function addpath!(fm::FileManager, p::AbstractPath, v::CacheVector)
     fm.aux[abspath(p)] = v
 end
+function addpath!(fm::FileManager, p::SystemPath)
+    f = _file_system_fetcher(p, use_mmap=fm.use_mmap)
+    addpath!(fm, p, CacheVector(f; fm.cachevector_args...))
+end
 function addpath!(fm::FileManager, p::AbstractPath)
-    addpath!(fm, p, CacheVector(Fetcher(p; use_mmap=fm.use_mmap); fm.cachevector_args...))
+    addpath!(fm, p, CacheVector(Fetcher(p); fm.cachevector_args...))
 end
 
 """
@@ -233,10 +315,13 @@ end
 Create a Parquet2 file manager for root path `p`, using memory mapping for opening all files if
 `use_mmap`.
 """
-function FileManager(p::AbstractPath; use_mmap::Bool=is_mmapable_path(p), kw...)
+function FileManager(p::AbstractPath, f::Fetcher=Fetcher(abspath(p)); use_mmap::Bool=false, kw...)
     p = abspath(p)
-    v = CacheVector(Fetcher(p; use_mmap); kw...)
+    v = CacheVector(f; kw...)
     FileManager{typeof(p),fetchertype(v),typeof(kw)}(p, v, kw, use_mmap, Dict{typeof(p),typeof(v)}())
+end
+function FileManager(p::SystemPath; use_mmap::Bool=is_mmapable_path(p), kw...)
+    FileManager(p, f; use_mmap, kw...)
 end
 
 """
@@ -246,8 +331,9 @@ Create a Parquet2 file manager object directly only in-memory data.  Secondary b
 dictionary with keys that are strings or `AbstractPath` objects giving the paths of the other buffers as
 they would be specified in the parquet schema.
 """
-function FileManager(v::AbstractVector{UInt8}, dct::AbstractDict=Dict(); kw...)
+function FileManager(v::Union{AbstractVector{UInt8},IO},
+                     dct::AbstractDict=Dict();
+                     use_mmap::Bool=false, kw...)
     FileManager(Path(), Fetcher(v), kw, false, Dict{AbstractPath,CacheVector}(Path(k)=>v for (k,v) ∈ dct))
 end
-
 

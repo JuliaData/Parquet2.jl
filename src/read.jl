@@ -192,17 +192,22 @@ end
 Base.count(::typeof(!ismissing), v::VectorWithStatistics) = length(v) - count(ismissing, v)
 
 function load(c::Column)
-    pl = [PageLoader(c, i) for i ∈ 1:npages(c)]
-    o = if isdictencoded(c)
-        vs, rs = _split_dictionary_pages(pl)
-        vs = vcat_check_single(load.(vs))
-        rs = vcat_check_single(load.(rs))
-        PooledVector(vs, rs)
-    else
-        vcat_check_single(load.(pl))
+    try
+        pl = [PageLoader(c, i) for i ∈ 1:npages(c)]
+        o = if isdictencoded(c)
+            vs, rs = _split_dictionary_pages(pl)
+            vs = vcat_check_single(load.(vs))
+            rs = vcat_check_single(load.(rs))
+            PooledVector(vs, rs)
+        else
+            vcat_check_single(load.(pl))
+        end
+        has_any_statistics(c.statistics) && (o = VectorWithStatistics(c.statistics, o))
+        o
+    catch e
+        @error("column $(name(c)) hit an error when loading", exception=e, column=c)
+        rethrow(e)
     end
-    has_any_statistics(c.statistics) && (o = VectorWithStatistics(c.statistics, o))
-    o
 end
 load(rg::RowGroup, n::Union{Integer,AbstractString}) = load(rg[n])
 

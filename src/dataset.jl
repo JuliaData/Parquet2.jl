@@ -1,4 +1,49 @@
 
+"""
+    Dataset <: ParquetTable
+
+A complete parquet dataset created from top-level parquet metadata.  Each `Dataset` is an indexable collection of
+[`RowGroup`](@ref)s each of which is a Tables.jl compatible columnar table in its own right.  The
+`Dataset` is a [Tables.jl compatible](https://tables.juliadata.org/dev/) columnar table consisting of (lazily
+by default) concatenated `RowGroup`s.  A `Dataset` can consist of data in any number of files, but it is unaware
+of files which are not referred to by the metadata regardless of directory structure.
+
+## Constructors
+```julia
+Dataset(fm::FileManager; support_legacy=true)
+Dataset(p::AbstractPath; use_mmap=true, subset_length=_depends_on_path_type, max_subsets=typemax(Int), preload=true)
+Dataset(v::AbstractVector{UInt8}; kw...)
+Dataset(io::IO; kw...)
+Dataset(str::AbstractString; kw...)
+```
+
+## Arguments
+- `fm`: A [`FileManager`](@ref) object describing a set of files to be loaded.
+- `p`: Path to main metadata file or directory containing a `_metadata` file.  Loading behavior will depend on
+    the type of path provided.
+- `v`: An in-memory (or memory mapped) byte buffer.
+- `io`: An `IO` object from which data can be loaded.
+- `str`: File or directory path as a string.  Converted to `AbstractPath` with `Path(str)`.
+
+## Usage
+```julia
+ds = Dataset("/path/to/parquet")
+ds = Dataset(p"s3://path/to/parquet")  # understands different path types
+
+length(ds)  # gives number of row groups
+
+rg = ds[1]  # index to get row groups
+
+for rg ∈ ds  # is an indexable, iterable collection of row groups
+    println(rg)
+end
+
+df = DataFrame(ds)  # Tables.jl compatible, is concatenation of all row groups
+
+# use TableOperations.jl to load only selected columns
+df = ds |> TableOperations.select(:col1, :col2) |> DataFrame
+```
+"""
 struct Dataset{ℱ<:FileManager} <: ParquetTable
     file_manager::ℱ
     meta_orig::Meta.FileMetaData
@@ -8,11 +53,6 @@ struct Dataset{ℱ<:FileManager} <: ParquetTable
     partition_tree::PartitionNode
     partition_column_names::OrderedSet{String}
     metadata::Dict{String,Any}
-end
-
-function Base.push!(ds::Dataset, rg::RowGroup)
-    merge!(ds.fetchers, rg.fetchers)
-    push!(ds.row_groups, rg)
 end
 
 function Dataset(fm::FileManager; support_legacy::Bool=true)
@@ -42,6 +82,11 @@ Dataset(v::AbstractVector{UInt8}; kw...) = Dataset(FileManager(v); kw...)
 
 FileManager(ds::Dataset) = ds.file_manager
 
+"""
+    dirname(ds::Dataset)
+
+Get the parent directory of the dataset.
+"""
 Base.dirname(ds::Dataset) = dirname(ds.file_manager)
 
 partition_column_names(ds::Dataset) = ds.partition_column_names
@@ -67,10 +112,8 @@ readmetalength(ds::Dataset) = readmetalength(ds.metadata_fetcher)
 
 function readmeta(v::CacheVector)
     ℓ = readmetalength(v)
-    a = length(v) - length(MAGIC) - FOOTER_LENGTH - ℓ + 1
-    # this is not an ideal way of doing it but thrift is a pain in the ass and the
-    # metadata is nearly at the end anyway
-    m = readthrift(v[a:end], Meta.FileMetaData)
+    a = length(v) - length(MAGIC) - FOOTER_LENGTH - ℓ
+    m = readthrift(CacheIO(v, a), Meta.FileMetaData)
     @debug("read parquet Dataset metadata")
     m
 end
@@ -89,6 +132,8 @@ RowGroup(ds::Dataset, n::Integer) = rowgroups(ds)[n]
 Base.length(ds::Dataset) = nrowgroups(ds)
 
 Base.getindex(ds::Dataset, n::Integer) = RowGroup(ds, n)
+
+Base.close(ds::Dataset) = close(ds.file_manager)
 
 function Base.iterate(ds::Dataset, n::Integer=1)
     n > nrowgroups(ds) && return nothing
