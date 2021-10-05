@@ -191,6 +191,20 @@ function Base.count(::typeof(ismissing), v::VectorWithStatistics)
 end
 Base.count(::typeof(!ismissing), v::VectorWithStatistics) = length(v) - count(ismissing, v)
 
+"""
+    load(c::Column)
+    load(rg::RowGroup, n::Union{Integer,AbstractString})
+    load(v::AbstractVector)
+
+Load the column into an `AbstractVector`.  This is done as lazily as possible by default, so indexing the
+resulting `AbstractVector` may not be very efficient.  One can call `v[:]` or `copy(v)` to materialize
+this into a normally formatted vector (may be expensive to allocate).  Columns can be loaded from
+`RowGroup`s by name or number.
+
+`load(v::AbstractVector)` is the identity since columns which are inferred from directory schema partitions
+are already stored as `AbstractVector`s in the schema, so this function is used to provide a common interface
+for `Column` and `AbstractVector` objects.
+"""
 function load(c::Column)
     try
         pl = [PageLoader(c, i) for i ∈ 1:npages(c)]

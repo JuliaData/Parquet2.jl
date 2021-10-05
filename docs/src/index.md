@@ -37,6 +37,10 @@ subset of rows in the full table.  `RowGroup`s typically correspond to files.  P
 treats the `RowGroup`s as full tables in-and-of themselves and they can be loaded just like the full
 dataset.
 
+!!! note
+
+    Writing is not yet supported!  See [TODO](@ref).
+
 ## Usage
 
 ### Loading a Dataset
@@ -108,4 +112,43 @@ rows.
 
 
 ## Accessing Data
+[`Dataset`](@ref) and [`RowGroup`](@ref) both satisfy the
+[Tables.jl](https://github.com/JuliaData/Tables.jl) columnar table interface and can therefore be
+easily converted to tables.
+```julia
+using Tables, DataFrames
 
+using Parquet2: Dataset
+
+ds = Dataset("/path/to/file")
+
+sch = Tables.schema(ds)  # get the Tables.jl Schema object
+
+c = Tables.getcolumn(ds, :col1)  # load *only* col1; others are not touched
+
+c = Parquet2.load(ds, "col1")  # equivalent to the above
+
+
+df = DataFrame(ds)  # load the entire table as a DataFrame
+
+df1 = DataFrame(ds[1])  # load the first RowGroup as a DataFrame
+```
+
+
+### Using TableOperations.jl to load Specific Columns
+This package supports loading of specific columns leaving the rest untouched.  With the exception of
+the top-level metadata, only data from selected columns is loaded.
+
+While columns can easily be loaded individually with `Tables.getcolumn` or [`Parquet2.load`](@ref),
+it is more convenient to select a subset of them using
+[TableOperations.jl](https://github.com/JuliaData/TableOperations.jl).  In particular, see
+[`TableOperations.select`](https://github.com/JuliaData/TableOperations.jl#tableoperationsselect).
+
+For example
+```julia
+using TableOperations; const TO = TableOperations
+
+ds = Parquet2.Dataset("/path/to/file")
+
+df = ds |> TO.select(:col1, :col2) |> DataFrame
+```

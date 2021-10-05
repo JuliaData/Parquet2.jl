@@ -118,8 +118,19 @@ function readmeta(v::CacheVector)
     m
 end
 
+"""
+    metadata(ds::Dataset)
+
+Get the auxiliary key-value metadata for the dataset.
+"""
 metadata(ds::Dataset) = ds.metadata
-metadata(ds::Dataset, k::AbstractString) = metadata(ds)[k]
+
+"""
+    metadata(ds::Dataset, k::AbstractString, default=nothing)
+
+Get the key `k` from the key-value metadata for the dataset, returning `default` if not present
+"""
+metadata(ds::Dataset, k::AbstractString, default=nothing) = get(metadata(ds), k, default)
 
 rowgroups(ds::Dataset) = ds.row_groups
 
@@ -146,6 +157,11 @@ function PageLoader(ds::Dataset, r::Integer, c::Union{Integer,AbstractString}, p
     PageLoader(ds.schema, Column(ds, r, c), p)
 end
 
+"""
+    load(ds::Dataset, n)
+
+Load the (complete, all `RowGroup`s) column `n` (integer or string) from the dataset.
+"""
 function load(ds::Dataset, n::Union{Integer,AbstractString})
     if nrowgroups(ds) == 0
         Vector{juliatype(t, n)}()

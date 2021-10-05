@@ -666,8 +666,19 @@ function initial_page_offset(c::Meta.Column)
     o
 end
 
+"""
+    metadata(col::Column)
+
+Get the key-value metadata for the column.
+"""
 metadata(col::Column) = col.metadata
-metadata(col::Column, k::AbstractString) = metadata(col)[k]
+
+"""
+    metadata(col::Column, k::AbstractString, default=nothing)
+
+Get the key `k` from the key-value metadata for column `col`, returning `default` if not present.
+"""
+metadata(col::Column, k::AbstractString, default=nothing) = get(metadata(col), k, default)
 
 function Column(r::SchemaNode, c::Meta.Column, p::AbstractPath, v::CacheVector)
     m = c.meta_data
