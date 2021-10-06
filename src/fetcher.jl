@@ -115,6 +115,32 @@ Fetcher(p::AbstractString) = Fetcher(AbstractPath(p))
 
 Fetcher(v::AbstractVector{UInt8}) = VectorFetcher(v)
 
+#====================================================================================================
+    NOTE:
+
+The hash method for `AbstractUnitRange`s in Base is written such that it is consistent with other
+`AbstractVector` types.  We don't want that here, because it's O(n) which is totally
+unacceptable for us.  Therefore, we have to implement the below.
+====================================================================================================#
+struct HashableUnitRange{𝒯<:Integer} <: AbstractUnitRange{𝒯}
+    start::𝒯
+    stop::𝒯
+end
+
+HashableUnitRange(r::AbstractUnitRange) = HashableUnitRange{eltype(r)}(first(r), last(r))
+
+Base.size(r::HashableUnitRange) = (r.stop - r.start + one(eltype(r)),)
+
+Base.IndexStyle(::Type{<:HashableUnitRange}) = IndexLinear()
+
+function Base.getindex(r::HashableUnitRange, i::Int)
+    @boundscheck checkbounds(r, i)
+    convert(eltype(r), r.start + i - one(eltype(r)))
+end
+
+Base.hash(r::HashableUnitRange, x::UInt) = foldr(hash, (r.start, r.stop, hash(typeof(r))), init=x)
+#===================================================================================================#
+
 
 """
     CacheVector <: AbstractVector{UInt8}
@@ -136,7 +162,7 @@ CacheVector(f::Fetcher; subset_length=default_subset_length(f), max_subsets=type
 - `max_subsets::Integer`: the number of subsets that can be stored before they start to be evicted.
 """
 struct CacheVector{ℱ} <: AbstractArray{UInt8,1}
-    cache::LRU{UnitRange{Int},Vector{UInt8}}
+    cache::LRU{HashableUnitRange{Int},Vector{UInt8}}
     subset_length::Int
     n_subsets::Int
     fetcher::ℱ
@@ -146,9 +172,14 @@ Base.size(v::CacheVector) = (length(v.fetcher),)
 
 Base.IndexStyle(::Type{<:CacheVector}) = IndexLinear()
 
-_make_index_range(v::CacheVector, a::Integer) = ((a-1)*v.subset_length + 1):min(length(v), a*v.subset_length)
+function _make_index_range(v::CacheVector, a::Integer)
+    HashableUnitRange(((a-1)*v.subset_length + 1):min(length(v), a*v.subset_length))
+end
 
-Base.get!(v::CacheVector, r::AbstractUnitRange{<:Integer}) = get!(() -> fetch(v.fetcher, r), v.cache, r)
+function Base.get!(v::CacheVector, r::AbstractUnitRange{<:Integer})
+    r = HashableUnitRange(r)
+    get!(() -> fetch(v.fetcher, r), v.cache, r)
+end
 
 Base.@propagate_inbounds function subsetindex(v::CacheVector, i::Integer)
     @boundscheck checkbounds(v, i)
@@ -163,6 +194,7 @@ function Base.getindex(v::CacheVector, i::Int)
 end
 
 function Base.getindex(v::CacheVector, ab::AbstractUnitRange{<:Integer})
+    ab = HashableUnitRange(ab)
     @boundscheck checkbounds(v, ab)
     a1, b1 = fldmod1(first(ab), v.subset_length)
     a2, b2 = fldmod1(last(ab), v.subset_length)
@@ -203,7 +235,7 @@ ncached(v::CacheVector) = length(v.cache)
 function _CacheVector_nopreload(f::Fetcher; subset_length::Integer=default_subset_length(f),
                                 max_subsets::Integer=typemax(Int))
     nsbs = ÷(length(f), subset_length, RoundUp)
-    CacheVector(LRU{UnitRange{Int},Vector{UInt8}}(;maxsize=max_subsets), subset_length, nsbs, f)
+    CacheVector(LRU{HashableUnitRange{Int},Vector{UInt8}}(;maxsize=max_subsets), subset_length, nsbs, f)
 end
 
 function CacheVector(f::Fetcher;
@@ -219,8 +251,8 @@ function CacheVector(f::VectorFetcher;
                      preload::Bool=true,
                     )
     if preload
-        c = LRU{UnitRange{Int},Vector{UInt8}}(;maxsize=max_subsets)
-        c[1:length(f.v)] = f.v
+        c = LRU{HashableUnitRange{Int},Vector{UInt8}}(;maxsize=max_subsets)
+        c[HashableUnitRange(1:length(f.v))] = f.v
         CacheVector(c, length(f.v), 1, f)
     else
         _CacheVector_nopreload(f; subset_length, max_subsets)

@@ -94,9 +94,6 @@ DecFP.Dec64(pd::ParqDecimal, x::SVector) = Dec64(pd, concat_integer(x))
 struct ParqString <: ParquetLogicalType end
 juliatype(::ParqString)::Type{String} = String
 
-struct ParqMap{𝒦,𝒱} <: ParquetLogicalType end
-juliatype(::ParqMap{𝒦,𝒱}) where {𝒦,𝒱} = Dict{𝒦,𝒱}
-
 struct ParqEnum{ℐ} <: ParquetLogicalType end
 juliatype(::ParqEnum{ℐ}) where {ℐ} = ℐ
 
@@ -181,6 +178,18 @@ juliatype(u::ParqUnknown) = juliatype(u.basetype)
 
 ParqUnknown(t::ParquetType, c::Union{Integer,Nothing}=nothing) = ParqUnknown{typeof(t)}(t, c)
 
+#====================================================================================================
+       NOTE:
+
+The below are not fully implemented, but are placeholders so we don't have to error when we
+see them.
+====================================================================================================#
+struct ParqList <: ParquetLogicalType end
+juliatype(::ParqList) = Vector{UInt8}  # try binary blobs until implemented
+
+struct ParqMap <: ParquetLogicalType end
+juliatype(::ParqMap) = Vector{UInt8}  # try binary blobs until implemented
+#===================================================================================================#
 
 # seriously, WTF
 function _thrift_extract_from_union(u)
@@ -230,11 +239,11 @@ function _legacy_parqtype(s::Meta.SchemaElement)
     if t == 0
         ParqString()
     elseif t == 1
-        error("nested types not yet implemented")
+        ParqMap()  # not implemented
     elseif t == 2
-        error("nested types not yet implemented")
+        ParqMap()  # not implemented
     elseif t == 3
-        error("nested types not yet implemented")
+        ParqList()  # not implemented
     elseif t == 4
         # enum type is read as a string
         ParqString()
@@ -305,8 +314,12 @@ function parqtype(s::Meta.SchemaElement;
         ParqMissing()
     elseif t isa Meta.UUIDType
         ParqUUID()
+    elseif t isa Meta.ListType
+        ParqList()  # not implemented
+    elseif t isa Meta.MapType
+        ParqMap()
     else
-        error("some dumbass probably did not implement type $t yet")
+        ParqUnknown(parqbasetype(s))
     end
 end
 
