@@ -164,7 +164,7 @@ Load the (complete, all `RowGroup`s) column `n` (integer or string) from the dat
 """
 function load(ds::Dataset, n::Union{Integer,AbstractString})
     if nrowgroups(ds) == 0
-        Vector{juliatype(t, n)}()
+        Vector{juliamissingtype(ds, n)}()
     elseif nrowgroups(ds) == 1
         load(RowGroup(ds, 1), n)
     else

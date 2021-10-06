@@ -182,7 +182,7 @@ for each run.  In principle the spec allows for arbitrarily many separate bit-pa
 it seems unlikely that these will ever occur.  In the bit-packed case, the number of values
 is stored in multiples of 8.
 
-There are several tricks here to make this (hopefully) reliatable.  They may not all be necessary
+There are several tricks here to make this (hopefully) reliable.  They may not all be necessary
 but it seems worth the tiny cost in performance
 - Check if hit eof
 - Check if the number of values read excedes the number of values indicated by metadata
