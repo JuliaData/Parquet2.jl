@@ -152,3 +152,8 @@ ds = Parquet2.Dataset("/path/to/file")
 
 df = ds |> TO.select(:col1, :col2) |> DataFrame
 ```
+
+## Extensions
+The following packages are available for loading data from alternative (i.e. not the local
+file-syste) sources:
+- [ParquetS3.jl](https://gitlab.com/ExpandingMan/ParquetS3.jl)
