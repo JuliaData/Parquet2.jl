@@ -11,6 +11,9 @@ using Parquet2: nrowgroups
 
 includet("genparquet.jl")
 
+fp_test_dir() = joinpath(homedir(),"src","fastparquet","test-data")
 
-ds = testload(:std_pyarrow)
+fp_test_file(s) = joinpath(fp_test_dir(), s)
+
+wtf() = Dataset(fp_test_file("nested.parq"))
 

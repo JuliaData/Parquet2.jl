@@ -102,7 +102,10 @@ nbytes(ds::Dataset) = ds |> FileManager |> get |> length
 
 _min_parquet_size() = 2*length(MAGIC) + FOOTER_LENGTH
 
-isparquet(v::CacheVector) = v[1:length(MAGIC)] == MAGIC && length(v) ≥ _min_parquet_size()
+function isparquet(v::CacheVector)
+    isempty(v) && return false
+    v[1:length(MAGIC)] == MAGIC && length(v) ≥ _min_parquet_size()
+end
 
 function readmetalength(v::CacheVector)
     j = length(v) - length(MAGIC) - FOOTER_LENGTH + 1

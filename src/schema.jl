@@ -178,18 +178,11 @@ juliatype(u::ParqUnknown) = juliatype(u.basetype)
 
 ParqUnknown(t::ParquetType, c::Union{Integer,Nothing}=nothing) = ParqUnknown{typeof(t)}(t, c)
 
-#====================================================================================================
-       NOTE:
-
-The below are not fully implemented, but are placeholders so we don't have to error when we
-see them.
-====================================================================================================#
 struct ParqList <: ParquetLogicalType end
-juliatype(::ParqList) = Vector{UInt8}  # try binary blobs until implemented
+juliatype(::ParqList) = Vector
 
 struct ParqMap <: ParquetLogicalType end
-juliatype(::ParqMap) = Vector{UInt8}  # try binary blobs until implemented
-#===================================================================================================#
+juliatype(::ParqMap) = Dict
 
 # seriously, WTF
 function _thrift_extract_from_union(u)
@@ -696,7 +689,9 @@ metadata(col::Column, k::AbstractString, default=nothing) = get(metadata(col), k
 function Column(r::SchemaNode, c::Meta.Column, p::AbstractPath, v::CacheVector)
     m = c.meta_data
     schp = m.path_in_schema
-    n = r[schp]
+    #NOTE: this is to ensure that we get the top-level columns, but
+    # needs to be handled different to support nested
+    n = r[schp[1:1]]
     t = parqbasetype(m._type, n.elsize)
     meta = unpack_thrift_metadata(m)
     cmp = getcompressor(m.codec)
@@ -709,7 +704,8 @@ function Column(r::SchemaNode, c::Meta.Column, p::AbstractPath, v::CacheVector)
                                                     thriftget(m, :index_page_offset, nothing),
                                                     thriftget(m, :dict_page_offset, nothing),
                                                     ColumnStatistics(n.type, c),
-                                                    Page[], getcodecname(m.codec), cmp, dcmp)
+                                                    Page[], getcodecname(m.codec), cmp, dcmp
+                                                   )
 end
 
 
