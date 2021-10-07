@@ -174,6 +174,14 @@ Decode a single run of `η` run-length-encoded values from `io` with bit width `
 """
 decoderle1(io::IO, ::Type{𝒯}, w::Integer, η::Integer) where {𝒯} = Fill(readfixed(io, 𝒯, cld(w, 8)), η)
 
+"""
+    decoderle1!(v, io, w, η)
+
+Decode a single run of `η` run-lenght-encoded value from `io` with bit width `w` and store them in `v`.
+Note this fills *all* elemsnts of `v` so it should be appropriately sized.
+"""
+decoderle1!(v::AbstractVector{𝒯}, io::IO, w::Integer, η::Integer) where {𝒯} = copyto!(v, readfixed(io, 𝒯, cld(w, 8)))
+
 #====================================================================================================
        NOTE:
 
@@ -206,8 +214,7 @@ hybrid encoding scheme as described
 - `nbytes`: the total number of bytes of the hybrid encoded data, excluding this number.  By default,
     this contained in the first 4 bytes of the encoding.
 """
-function decodehybrid(io::IO, ::Type{𝒯},
-                      w::Integer, ℓ::Integer;
+function decodehybrid(io::IO, ::Type{𝒯}, w::Integer, ℓ::Integer;
                       nbytes::Integer=Int(read(io, UInt32)),
                      ) where {𝒯}
     p₀ = position(io)
@@ -233,3 +240,32 @@ function decodehybrid(io::IO, ::Type{𝒯},
     Vcat(vs...)
 end
 
+function decodehybrid!(v::AbstractVector{𝒯}, io::IO, w::Integer, ℓ::Integer;
+                       nbytes::Integer=Int(read(io, UInt32)),
+                      ) where {𝒯}
+    p₀ = position(io)
+    λ = 0  # number of values read so far
+    while !eof(io) && λ < ℓ && position(io) - p₀ < nbytes
+        h = Int(leb128decode(UInt32, io))
+        h == 0 && break
+        if iseven(h)
+            η = min(h >> 1, ℓ - λ)
+            decoderle1!(view(v, (λ+1):η), w, η)
+            λ += η
+        else
+            h = h >> 1
+            η = 8h*w
+            # this looks like an extra allocation but actually `w` is lazy so it shouldn't be too bad
+            w = decodebitpacked(io, 𝒯, η, w, min(ℓ - λ, 8h))
+            view(v, (λ+1):(λ+length(w)-1)) .= w
+            λ += length(v)
+        end
+    end
+    v
+end
+
+function decodehybrid(::Type{Vector{𝒯}}, io::IO, w::Integer, ℓ::Integer;
+                      nbytes::Integer=Int(read(io, UInt32))) where {𝒯}
+    v = Vector{𝒯}(undef, ℓ)
+    decodehybrid!(v, io, w, ℓ; nbytes)
+end
