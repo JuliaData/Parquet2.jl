@@ -45,11 +45,14 @@ function _loadbitsnullable(::Type{<:Array}, u::AbstractVector{UInt8}, r::Abstrac
     v
 end
 
+#TODO:!! add comprehensive set of options for loading methods!
+
 function loadnullmask!(pl::PageLoader)
     md = maxdeflevel(pl)
     hasnullmask(pl, md) || return nothing
     io = IOBuffer(view(pl))
-    r = decodehybrid(io, UInt32, bitwidth(md), nvalues(pl))
+    r = decodehybrid(Vector{UInt32}, io, bitwidth(md), nvalues(pl))
+    #r = decodehybrid(io, UInt32, bitwidth(md), nvalues(pl))
     pl.δ += position(io)
     pl.n_non_null = count(!iszero, r)
     r
@@ -84,13 +87,13 @@ loadbitsplain(pl::PageLoader, r::AbstractVector) = loadbitsplain(juliabasetype(p
 # since this can only be used for "dremel levels" or boos, bit width is always 1
 function loadbitshybrid(::Type{𝒯}, pl::PageLoader, ::Nothing=nothing;
                         width::Integer=1) where {𝒯}
-    decodehybrid(IOBuffer(view(pl)), 𝒯, width, nvalues(pl); nbytes=length(view(pl)))
+    decodehybrid(Vector{𝒯}, IOBuffer(view(pl)), width, nvalues(pl); nbytes=length(view(pl)))
 end
 loadbitshybrid(pl::PageLoader, ::Nothing=nothing; width::Integer=1) = loadbitshybrid(juliabasetype(pl), pl, nothing; width)
 
 function loadbitshybrid(::Type{𝒯}, pl::PageLoader, r::AbstractVector;
                         width::Integer=1) where {𝒯}
-    v = decodehybrid(IOBuffer(view(pl)), 𝒯, width, pl.n_non_null; nbytes=length(view(pl)))
+    v = decodehybrid(Vector{𝒯}, IOBuffer(view(pl)), width, pl.n_non_null; nbytes=length(view(pl)))
     _loadbitsnullable(𝒯, v, r)
 end
 loadbitshybrid(pl::PageLoader, r::AbstractVector; width::Integer=1) = loadbitshybrid(juliabasetype(pl), pl, r; width)

@@ -180,7 +180,9 @@ decoderle1(io::IO, ::Type{𝒯}, w::Integer, η::Integer) where {𝒯} = Fill(re
 Decode a single run of `η` run-lenght-encoded value from `io` with bit width `w` and store them in `v`.
 Note this fills *all* elemsnts of `v` so it should be appropriately sized.
 """
-decoderle1!(v::AbstractVector{𝒯}, io::IO, w::Integer, η::Integer) where {𝒯} = copyto!(v, readfixed(io, 𝒯, cld(w, 8)))
+function decoderle1!(v::AbstractVector{𝒯}, io::IO, w::Integer, η::Integer) where {𝒯}
+    v .= readfixed(io, 𝒯, cld(w, 8))
+end
 
 #====================================================================================================
        NOTE:
@@ -250,15 +252,15 @@ function decodehybrid!(v::AbstractVector{𝒯}, io::IO, w::Integer, ℓ::Integer
         h == 0 && break
         if iseven(h)
             η = min(h >> 1, ℓ - λ)
-            decoderle1!(view(v, (λ+1):η), w, η)
+            decoderle1!(view(v, (λ+1):(λ+η)), io, w, η)
             λ += η
         else
             h = h >> 1
             η = 8h*w
             # this looks like an extra allocation but actually `w` is lazy so it shouldn't be too bad
-            w = decodebitpacked(io, 𝒯, η, w, min(ℓ - λ, 8h))
-            view(v, (λ+1):(λ+length(w)-1)) .= w
-            λ += length(v)
+            u = decodebitpacked(io, 𝒯, η, w, min(ℓ - λ, 8h))
+            view(v, (λ+1):(λ+length(u))) .= u
+            λ += length(u)
         end
     end
     v
