@@ -541,6 +541,23 @@ end
 
 Base.view(p::Page, δ::Integer=0) = view(p.buffer, δ)
 
+struct ColumnData{𝒮<:ParquetBitsType,ℱ<:Fetcher}
+    basetype::𝒮
+    data::CacheVector{ℱ}
+    startindex::Int
+    ℓ::Int  # size in bytes
+    compressed_ℓ::Int
+    data_page_offset::Int
+    index_page_offset::Union{Int,Nothing}
+    dict_page_offset::Union{Int,Nothing}
+    pages::Vector{Page}
+    compression_codec::Symbol
+    decompressor::Function
+    compressor::Function
+end
+
+iscompressed(cdat::ColumnData) = cdat.compression_codec ≠ :uncompressed
+
 """
     Column
 
@@ -567,26 +584,18 @@ v[:]  # fully load values into memory
 """
 struct Column{𝒯<:ParquetType,𝒮<:ParquetBitsType,ℱ<:Fetcher}
     type::𝒯
-    basetype::𝒮
     file_path::AbstractPath
-    data::CacheVector{ℱ}
     schema_path::Vector{String}
     schema::SchemaNode
     node::SchemaNode{𝒯}
-    startindex::Int
     n::Int  # number of values
-    ℓ::Int  # size in bytes
-    compressed_ℓ::Int
+    data::Union{Nothing,ColumnData{𝒯,𝒮,ℱ}}
+    children::OrderedDict{String,Columm}
     metadata::Dict{String,Any}
-    data_page_offset::Int
-    index_page_offset::Union{Int,Nothing}
-    dict_page_offset::Union{Int,Nothing}
     statistics::ColumnStatistics
-    pages::Vector{Page}
-    compression_codec::Symbol
-    compressor::Function
-    decompressor::Function
 end
+
+AbstractTrees.children(col::Column) = values(col.children)
 
 Base.Pair(kv::Meta.KeyValue) = kv.key=>thriftget(kv, :value, "")
 Base.Dict(kv::AbstractVector{<:Meta.KeyValue}) = Dict{String,String}(Pair.(kv))
@@ -602,13 +611,13 @@ Returns the (relative) path of the file in which the column resides.  Typically 
 filepath(col::Column) = col.file_path
 
 # pretty sure this is always true, but it makes me a bit nervous
-nbytes(col::Column) = col.compressed_ℓ
+nbytes(col::Column) = col.data.compressed_ℓ
 
-startindex(col::Column) = col.startindex
+startindex(col::Column) = col.data.startindex
 endindex(col::Column) = startindex(col) + nbytes(col) - 1
 
 parqtype(col::Column) = col.type
-parqbasetype(col::Column) = col.basetype
+parqbasetype(col::Column) = col.data.basetype
 
 """
     juliatype(col::Column)
@@ -649,7 +658,7 @@ nvalues(col::Column) = col.n
 
 Whether the column is compressed.
 """
-iscompressed(col::Column) = col.ℓ ≠ col.compressed_ℓ
+iscompressed(col::Column) = iscompressed(col.data)
 
 """
     isdictencoded(col::Column)
