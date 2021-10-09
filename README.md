@@ -25,7 +25,7 @@ or, in the REPL `]add https://gitlab.com/ExpandingMan/Parquet2.jl`.
 
 ## Basic Usage
 ```julia
-using Parquet2, Tables, DataFrame
+using Parquet2, Tables, DataFrames
 
 ds = Parquet2.Dataset("/path/to/file")
 
