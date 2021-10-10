@@ -432,6 +432,8 @@ function ColumnStatistics(t::ParquetType, c::Meta.Column)
     isnothing(mx) || (mx = reinterpret(𝒯, mx)[1])
     ColumnStatistics{𝒯}(mn, mx, thriftget(c, :null_count, nothing), thriftget(c, :distinct_count, nothing))
 end
+ColumnStatistics(t::ParquetType, ::Nothing) = ColumnStatistics{juliatype(t)}(nothing, nothing, nothing, nothing)
+
 
 """
     PageHeader
@@ -556,6 +558,8 @@ struct ColumnData{𝒮<:ParquetBitsType,ℱ<:Fetcher}
     compressor::Function
 end
 
+parqbasetype(cdat::ColumnData) = cdat.basetype
+
 iscompressed(cdat::ColumnData) = cdat.compression_codec ≠ :uncompressed
 
 """
@@ -586,11 +590,11 @@ struct Column{𝒯<:ParquetType,𝒮<:ParquetBitsType,ℱ<:Fetcher}
     type::𝒯
     file_path::AbstractPath
     schema_path::Vector{String}
-    schema::SchemaNode
+    schema::SchemaNode  # *must* be able to infer level in tree
     node::SchemaNode{𝒯}
     n::Int  # number of values
-    data::Union{Nothing,ColumnData{𝒯,𝒮,ℱ}}
-    children::OrderedDict{String,Columm}
+    data::Union{Nothing,ColumnData{𝒮,ℱ}}
+    children::OrderedDict{String,Column}
     metadata::Dict{String,Any}
     statistics::ColumnStatistics
 end
@@ -695,26 +699,49 @@ Get the key `k` from the key-value metadata for column `col`, returning `default
 """
 metadata(col::Column, k::AbstractString, default=nothing) = get(metadata(col), k, default)
 
-function Column(r::SchemaNode, c::Meta.Column, p::AbstractPath, v::CacheVector)
-    m = c.meta_data
-    schp = m.path_in_schema
-    #NOTE: this is to ensure that we get the top-level columns, but
-    # needs to be handled different to support nested
-    n = r[schp[1:1]]
-    t = parqbasetype(m._type, n.elsize)
-    meta = unpack_thrift_metadata(m)
+function columndata(v::CacheVector, mc::Meta.Column, elsize::Integer)
+    m = mc.meta_data
+    s = parqbasetype(m._type, elsize)
     cmp = getcompressor(m.codec)
-    dcmp = getdecompressor(m.codec)
-    Column{typeof(n.type),typeof(t),fetchertype(v)}(n.type, t, p, v, schp, r, n,
-                                                    initial_page_offset(c)+1, m.num_values,
-                                                    m.total_uncompressed_size,
-                                                    m.total_compressed_size,
-                                                    meta, m.data_page_offset,
-                                                    thriftget(m, :index_page_offset, nothing),
-                                                    thriftget(m, :dict_page_offset, nothing),
-                                                    ColumnStatistics(n.type, c),
-                                                    Page[], getcodecname(m.codec), cmp, dcmp
-                                                   )
+    dcmp = getcompressor(m.codec)
+    ColumnData{typeof(s),fetchertype(v)}(s, v, initial_page_offset(mc)+1,
+                                         m.total_uncompressed_size,
+                                         m.total_compressed_size,
+                                         m.data_page_offset,
+                                         thriftget(mc, :index_page_offset, nothing),
+                                         thriftget(mc, :dict_page_offset, nothing),
+                                         Page[], getcodecname(m.codec), cmp, dcmp,
+                                        )
+end
+columndata(::CacheVector, ::Nothing, ::Integer) = nothing
+
+function columnchildren(v::CacheVector, r::SchemaNode, n::SchemaNode,
+                        coldict::AbstractDict, p::AbstractPath,
+                        schp::AbstractVector{<:AbstractString}
+                       )
+    o = OrderedDict{String,Column}()
+    for n′ ∈ children(n)
+        nm = n′.name
+        schq = copy(schp)
+        push!(schq, nm)
+        o[nm] = Column(v, r, coldict, p, schq)
+    end
+    o
+end
+
+function Column(v::CacheVector, r::SchemaNode, coldict::AbstractDict, p::AbstractPath,
+                schp::AbstractVector{<:AbstractString}, nvals::Integer,
+               )
+    n = r[schp]
+    mc = get(coldict, schp, nothing)
+    mdat = columndata(v, mc, n.elsize)  # constructor, but may return nothing
+    meta = unpack_thrift_metadata(mc.meta_data)
+    t = n.type
+    s = isnothing(mdat) ? ParqNoType() : parqbasetype(mdat)
+    chldrn = columnchildren(v, r, n, coldict, p, schp)
+    stats = ColumnStatistics(t, mc)
+    nvals = isnothing(mc) ? nvals : mc.meta_data.num_values
+    Column{typeof(t),typeof(s),fetchertype(v)}(t, p, schp, r, n, nvals, mdat, chldrn, meta, stats)
 end
 
 
@@ -738,11 +765,11 @@ Base.IteratorSize(::PageIterator) = Base.SizeUnknown()
 
 function Base.iterate(piter::PageIterator, idx::Integer=startindex(piter))
     idx ≥ endindex(piter) && return nothing
-    fio = CacheIO(piter.col.data, idx-1)
+    fio = CacheIO(piter.col.data.data, idx-1)
     ph, δ = readthriftδ(fio, Meta.PageHeader)
     a = idx + δ
     b = a + pagelength(ph) - 1
-    p = Page(ph, PageBuffer(piter.col.data, a, b))
+    p = Page(ph, PageBuffer(piter.col.data.data, a, b))
     p, b+1
 end
 
@@ -755,11 +782,13 @@ Calling this may invoke calls to retrieve data from the source.  After calling t
 guaranteed to be stored in memory.
 """
 function pages!(col::Column)
-    empty!(col.pages)
+    isnothing(col.data) && return Page[]
+    pgs = col.data.pages
+    empty!(pgs)
     for p ∈ PageIterator(col)
-        push!(col.pages, p)
+        push!(pgs, p)
     end
-    col.pages
+    pgs
 end
 
 """
@@ -768,7 +797,15 @@ end
 Accesses the pages of the column, loading them if they are not already loaded.  See [`pages!`](@ref) which is
 called by this in cases where pages are not already discovered.
 """
-pages(col::Column) = isempty(col.pages) ? pages!(col) : col.pages
+function pages(col::Column)
+    if isnothing(col.data)
+        nothing
+    elseif isempty(col.data.pages)
+        pages!(col)
+    else
+        col.data.pages
+    end
+end
 
 """
     npages(col::Column)
@@ -778,6 +815,7 @@ Get the number of pages of the column.
 npages(col::Column) = length(pages(col))
 
 
+#TODO: a lot of this will probably need to change
 """
     PageLoader
 
@@ -793,7 +831,7 @@ mutable struct PageLoader{𝒯<:ParquetType,𝒮<:ParquetBitsType,ℱ,
     n_non_null::Int
 
     function PageLoader(col::Column{𝒯,𝒮,ℱ}, p::Page{ℰ,ℋ}) where {𝒯,𝒮,ℱ,ℰ,ℋ}
-        v = col.decompressor(view(p))
+        v = col.data.decompressor(view(p))
         new{𝒯,𝒮,ℱ,ℰ,ℋ,typeof(v)}(col, p, v, 0, nvalues(p))
     end
 end
@@ -954,7 +992,9 @@ struct RowGroup{ℱ<:FileManager} <: ParquetTable
     partition_columns::OrderedDict{String,Fill{String,1}}
 end
 
-function _construct_column(r::SchemaNode, c::Meta.Column, fm::FileManager)
+function _construct_column(nm::AbstractString, r::SchemaNode, coldict::AbstractDict, fm::FileManager, nvals::Integer)
+    #TODO: what about cases where this is missing?
+    c = coldict[[nm]]
     m = c.meta_data
     p = thriftget(c, :file_path, "")
     if isempty(p)
@@ -964,7 +1004,7 @@ function _construct_column(r::SchemaNode, c::Meta.Column, fm::FileManager)
         p = joinpath(fm, p)
         v = addpath!(fm, p)
     end
-    Column(r, c, p, v)
+    Column(v, r, coldict, p, [nm], nvals)
 end
 
 # determine if the row group is part of a hive partition schema
@@ -979,7 +1019,9 @@ end
 function RowGroup(fm::FileManager, r::SchemaNode, rg::Meta.RowGroup,
                   ptree::PartitionNode=PartitionNode(fm))
     idx = hasproperty(rg, :file_offset) ? rg.file_offset+1 : nothing
-    cols = rg.columns |> Map(c -> _construct_column(r, c, fm)) |> collect
+    coldict = Dict(c.meta_data.path_in_schema=>c for c ∈ rg.columns)
+    nvals = rg.num_rows
+    cols = children(r) |> Map(name) |> Map(nm -> _construct_column(nm, r, coldict, fm, nvals)) |> collect
     pcols = _hive_partition_cols(fm, ptree, cols, rg.num_rows)
     nidx = (keys(pcols), cols |> Map(name)) |> Cat() |> collect |> NameIndex
     RowGroup{typeof(fm)}(fm, r, cols, rg.total_byte_size, rg.num_rows,

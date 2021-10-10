@@ -39,16 +39,18 @@ function Base.show(io::IO, c::Column)
     printstyled(io, "⫶ ", color=:blue)
     print(io, typeof(c), " ")
     show_nbytes(io, nbytes(c))
-    if c.compression_codec ≠ :uncompressed
-        print(io, " ($(c.compression_codec) compressed) ")
+    if !isnothing(c.data) && c.data.compression_codec ≠ :uncompressed
+        print(io, " ($(c.data.compression_codec) compressed) ")
     end
     printstyled(io, " (", nvalues(c), " rows)", color=:green)
     print(io, "\n\t")
-    if isempty(c.pages)
-        printstyled(io, "[pages not loaded]")
-    else
-        printstyled(io, "[$(length(c.pages)) pages]", color=:magenta)
-        isdictencoded(c) && print(io, "  (dict encoded)")
+    if !isnothing(c.data)
+        if isempty(c.data.pages)
+            printstyled(io, "[pages not loaded]")
+        else
+            printstyled(io, "[$(length(c.data.pages)) pages]", color=:magenta)
+            isdictencoded(c) && print(io, "  (dict encoded)")
+        end
     end
     print(io, "\n")
 end
