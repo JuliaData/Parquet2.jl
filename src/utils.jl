@@ -60,6 +60,7 @@ function unpack_thrift_metadata(obj)
     isnothing(kv) && return Dict{String,Any}()
     Dict{String,Any}(κ.key=>_try_json_parse(thriftget(κ, :value, nothing)) for κ ∈ kv)
 end
+unpack_thrift_metadata(::Nothing) = Dict{String,Any}()
 
 """
     convertnothing(𝒯, x)

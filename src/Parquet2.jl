@@ -11,6 +11,8 @@ using BitIntegers, Thrift, LRUCache, FillArrays, LazyArrays, OrderedCollections,
 #compression codecs
 using Snappy, CodecZlib, CodecZstd
 
+using Transducers: R_, inner
+
 using DataAPI: nrow, ncol
 
 #TODO: remove
