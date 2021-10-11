@@ -586,14 +586,14 @@ v = Parquet2.load(c)  # load column values as a lazy AbstractVector
 v[:]  # fully load values into memory
 ```
 """
-struct Column{𝒯<:ParquetType,𝒮<:ParquetBitsType,ℱ<:Fetcher}
+struct Column{𝒯<:ParquetType,𝒮<:Union{ParquetBitsType,ParqNoType},ℱ<:Fetcher}
     type::𝒯
     file_path::AbstractPath
     schema_path::Vector{String}
     schema::SchemaNode  # *must* be able to infer level in tree
     node::SchemaNode{𝒯}
     n::Int  # number of values
-    data::Union{Nothing,ColumnData{𝒮,ℱ}}
+    data::Union{Nothing,ColumnData}
     children::OrderedDict{String,Column}
     metadata::Dict{String,Any}
     statistics::ColumnStatistics
@@ -615,7 +615,7 @@ Returns the (relative) path of the file in which the column resides.  Typically 
 filepath(col::Column) = col.file_path
 
 # pretty sure this is always true, but it makes me a bit nervous
-nbytes(col::Column) = col.data.compressed_ℓ
+nbytes(col::Column)  = isnothing(col.data) ? nothing : col.data.compressed_ℓ
 
 startindex(col::Column) = col.data.startindex
 endindex(col::Column) = startindex(col) + nbytes(col) - 1
@@ -703,28 +703,29 @@ function columndata(v::CacheVector, mc::Meta.Column, elsize::Integer)
     m = mc.meta_data
     s = parqbasetype(m._type, elsize)
     cmp = getcompressor(m.codec)
-    dcmp = getcompressor(m.codec)
+    dcmp = getdecompressor(m.codec)
     ColumnData{typeof(s),fetchertype(v)}(s, v, initial_page_offset(mc)+1,
                                          m.total_uncompressed_size,
                                          m.total_compressed_size,
                                          m.data_page_offset,
                                          thriftget(mc, :index_page_offset, nothing),
                                          thriftget(mc, :dict_page_offset, nothing),
-                                         Page[], getcodecname(m.codec), cmp, dcmp,
+                                         Page[], getcodecname(m.codec), dcmp, cmp
                                         )
 end
 columndata(::CacheVector, ::Nothing, ::Integer) = nothing
 
 function columnchildren(v::CacheVector, r::SchemaNode, n::SchemaNode,
                         coldict::AbstractDict, p::AbstractPath,
-                        schp::AbstractVector{<:AbstractString}
+                        schp::AbstractVector{<:AbstractString},
+                        nvals::Integer
                        )
     o = OrderedDict{String,Column}()
     for n′ ∈ children(n)
         nm = n′.name
         schq = copy(schp)
         push!(schq, nm)
-        o[nm] = Column(v, r, coldict, p, schq)
+        o[nm] = Column(v, r, coldict, p, schq, nvals)
     end
     o
 end
@@ -735,10 +736,10 @@ function Column(v::CacheVector, r::SchemaNode, coldict::AbstractDict, p::Abstrac
     n = r[schp]
     mc = get(coldict, schp, nothing)
     mdat = columndata(v, mc, n.elsize)  # constructor, but may return nothing
-    meta = unpack_thrift_metadata(mc.meta_data)
+    meta = unpack_thrift_metadata(thriftget(mc, :meta_data, nothing))
     t = n.type
     s = isnothing(mdat) ? ParqNoType() : parqbasetype(mdat)
-    chldrn = columnchildren(v, r, n, coldict, p, schp)
+    chldrn = columnchildren(v, r, n, coldict, p, schp, nvals)
     stats = ColumnStatistics(t, mc)
     nvals = isnothing(mc) ? nvals : mc.meta_data.num_values
     Column{typeof(t),typeof(s),fetchertype(v)}(t, p, schp, r, n, nvals, mdat, chldrn, meta, stats)
@@ -992,11 +993,10 @@ struct RowGroup{ℱ<:FileManager} <: ParquetTable
     partition_columns::OrderedDict{String,Fill{String,1}}
 end
 
+# this is only for columns in the first generation
 function _construct_column(nm::AbstractString, r::SchemaNode, coldict::AbstractDict, fm::FileManager, nvals::Integer)
-    #TODO: what about cases where this is missing?
-    c = coldict[[nm]]
-    m = c.meta_data
-    p = thriftget(c, :file_path, "")
+    c = get(coldict, [nm], nothing)
+    p = isnothing(c) ? "" : thriftget(c, :file_path, "")
     if isempty(p)
         p = mainpath(fm)
         v = get(fm)

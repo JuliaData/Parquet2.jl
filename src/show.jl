@@ -38,7 +38,7 @@ end
 function Base.show(io::IO, c::Column)
     printstyled(io, "⫶ ", color=:blue)
     print(io, typeof(c), " ")
-    show_nbytes(io, nbytes(c))
+    isnothing(nbytes(c)) || show_nbytes(io, nbytes(c))
     if !isnothing(c.data) && c.data.compression_codec ≠ :uncompressed
         print(io, " ($(c.data.compression_codec) compressed) ")
     end
