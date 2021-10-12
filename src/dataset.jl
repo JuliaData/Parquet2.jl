@@ -57,7 +57,7 @@ end
 
 function Dataset(fm::FileManager; support_legacy::Bool=true)
     v = get(fm)
-    isparquet(v) || error("invalid parquet Dataset $p")
+    isparquet(v) || error("invalid parquet Dataset $(mainpath(fm))")
     m = readmeta(v)
     r = SchemaNode(m.schema; support_legacy)
     ptree = PartitionNode(fm)
