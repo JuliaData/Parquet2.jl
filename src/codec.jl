@@ -52,24 +52,27 @@ Base.size(v::BitUnpackVector) = (v.length,)
 Base.IndexStyle(::Type{<:BitUnpackVector}) = IndexLinear()
 
 function Base.getindex(v::BitUnpackVector{𝒯}, i::Int) where {𝒯}
-    a₀ = fld((i-1)*v.width, 8) + 1
-    a₁ = fld1(i*v.width, 8)
-    b₀ = mod((i-1)*v.width, 8) + 1
-    b₁ = mod1(i*v.width, 8)
+    a₀, b₀ = fldmod1((i-1)*v.width+1, 8)
+    a₁, b₁ = fldmod1(i*v.width, 8)
     x = zero(𝒯)
     if a₀ == a₁
         m = bitmask(UInt8, b₀, b₁)
         return x | ((m & v.data[a₀]) >> (b₀ - 1))
     end
-    for (j, α) ∈ enumerate(a₀:a₁)
-        m, δ = if α == a₀
-            bitmask(UInt8, b₀, 8), b₀-1
+    ns = 0
+    for α ∈ a₀:a₁
+        δ = ns
+        if α == a₀
+            ns += 8 + 1 - b₀
+            m = (v.data[α] & bitmask(UInt8, b₀, 8)) >> (b₀ - 1)
         elseif α == a₁
-            bitmask(UInt8, 1, b₁), b₁
+            ns += b₁
+            m = v.data[α] & bitmask(UInt8, 1, b₁)
         else
-            0xff, 0
+            ns += 8
+            m = v.data[α]
         end
-        x = x | (𝒯(m & v.data[α]) << ((j-1)*v.width - δ))
+        x = x | (𝒯(m) << δ)
     end
     x
 end
