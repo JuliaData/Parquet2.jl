@@ -1,4 +1,4 @@
-using Parquet2, Tables, FilePathsBase
+using Parquet2, Tables, FilePathsBase, FastParquet
 using TableOperations; const TO = TableOperations
 using QuickMenus
 

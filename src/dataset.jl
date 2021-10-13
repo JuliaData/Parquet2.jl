@@ -53,28 +53,30 @@ struct Dataset{ℱ<:FileManager} <: ParquetTable
     partition_tree::PartitionNode
     partition_column_names::OrderedSet{String}
     metadata::Dict{String,Any}
+    read_opts::ReadOptions
 end
 
-function Dataset(fm::FileManager; support_legacy::Bool=true)
+function Dataset(fm::FileManager, opts::ReadOptions)
     v = get(fm)
     isparquet(v) || error("invalid parquet Dataset $(mainpath(fm))")
     m = readmeta(v)
-    r = SchemaNode(m.schema; support_legacy)
+    r = SchemaNode(m.schema; support_legacy=opts.support_legacy)
     ptree = PartitionNode(fm)
     pnames = OrderedSet(columnnames(ptree))
     rgs = m.row_groups |> Map(rg -> RowGroup(fm, r, rg, ptree)) |> collect
     nidx = (pnames, children(r) |> Map(name)) |> Cat() |> collect |> NameIndex
-    Dataset{typeof(fm)}(fm, m, r, rgs, nidx, ptree, pnames, unpack_thrift_metadata(m))
+    Dataset{typeof(fm)}(fm, m, r, rgs, nidx, ptree, pnames, unpack_thrift_metadata(m), opts)
 end
-
-function Dataset(p::AbstractPath; use_mmap::Bool=is_mmapable_path(p), kw...)
+Dataset(fm::FileManager; kw...) = Dataset(fm, ReadOptions(;kw...))
+function Dataset(p::AbstractPath; kw...)
     if isdir(p)
         p = joinpath(p, "_metadata")
         isfile(p) || throw(ArgumentError("directory $(dirname(p)) does not contain a parquet metadata file"))
     elseif !isfile(p)
         throw(ArgumentError("$p does not exist"))
     end
-    Dataset(FileManager(p; use_mmap); kw...)
+    opts = filterkw(ReadOptions, kw)
+    Dataset(FileManager(p, opts), opts)
 end
 Dataset(p::AbstractString; kw...) = Dataset(AbstractPath(p); kw...)
 Dataset(io::IO; kw...) = Dataset(FileManager(read(io)); kw...)

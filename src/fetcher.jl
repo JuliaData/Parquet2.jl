@@ -139,6 +139,8 @@ function Base.getindex(r::HashableUnitRange, i::Int)
 end
 
 Base.hash(r::HashableUnitRange, x::UInt) = foldr(hash, (r.start, r.stop, hash(typeof(r))), init=x)
+
+Base.:(∈)(x, r::HashableUnitRange) = r.start ≤ x ≤ r.stop
 #===================================================================================================#
 
 
@@ -163,6 +165,7 @@ CacheVector(f::Fetcher; subset_length=default_subset_length(f), max_subsets=type
 """
 struct CacheVector{ℱ} <: AbstractArray{UInt8,1}
     cache::LRU{HashableUnitRange{Int},Vector{UInt8}}
+    column_subsets::Dict{Int,HashableUnitRange{Int}}
     subset_length::Int
     n_subsets::Int
     fetcher::ℱ
@@ -217,6 +220,16 @@ function Base.getindex(v::CacheVector, ab::AbstractUnitRange{<:Integer})
     end
 end
 
+function setcolumnsubset!(v::CacheVector, n::Integer, r::AbstractUnitRange)
+    v.column_ranges[n] = HashableUnitRange(r)
+end
+
+function fetchcolumn!(v::CacheVector, n::Integer)
+    r = get(v.column_subsets, n, nothing)
+    isnothing(r) && throw(ArgumentError("tried to fetch data for column $n but indices are unknown"))
+    get!(v, r)
+end
+
 fetchertype(v::CacheVector{ℱ}) where {ℱ} = ℱ
 
 Base.getindex(v::CacheVector, ::Colon) = getindex(v, firstindex(v):lastindex(v))
@@ -235,7 +248,9 @@ ncached(v::CacheVector) = length(v.cache)
 function _CacheVector_nopreload(f::Fetcher; subset_length::Integer=default_subset_length(f),
                                 max_subsets::Integer=typemax(Int))
     nsbs = ÷(length(f), subset_length, RoundUp)
-    CacheVector(LRU{HashableUnitRange{Int},Vector{UInt8}}(;maxsize=max_subsets), subset_length, nsbs, f)
+    CacheVector(LRU{HashableUnitRange{Int},Vector{UInt8}}(;maxsize=max_subsets),
+                Dict{Int,HashableUnitRange{Int}}(),
+                subset_length, nsbs, f)
 end
 
 function CacheVector(f::Fetcher;
@@ -260,7 +275,13 @@ function CacheVector(f::VectorFetcher;
 end
 CacheVector(v::AbstractVector{UInt8}; kw...) = CacheVector(VectorFetcher(v); kw...)
 
-function PageBuffer(v::CacheVector, a::Integer, b::Integer)
+function CacheVector(f::VectorFetcher, opts::ReadOptions)
+    subset_length = isnothing(opts.subset_length) ? default_subset_length(f) : opts.subset_length
+    CacheVector(f; subset_length, max_subsets=opts.max_subsets, preload=opts.preload)
+end
+CacheVector(v::AbstractVector{UInt8}, opts::ReadOptions) = CacheVector(VectorFetcher(v), opts)
+
+function PageBuffer(v::CacheVector, a::Integer, b::Integer, ::Nothing)
     sidx1, _ = subsetindex(v, a)
     sidx2, _ = subsetindex(v, b)
     if sidx1 == sidx2
@@ -270,6 +291,15 @@ function PageBuffer(v::CacheVector, a::Integer, b::Integer)
         PageBuffer(w, 1, length(w))
     end
 end
+
+function PageBuffer(v::CacheVector, a::Integer, b::Integer, n::Integer)
+    r = get(v.column_subsets, n, nothing)
+    isnothing(r) && return PageBuffer(v, nothing, a, b)
+    w = get!(v, r)
+    PageBuffer(w, a - first(r) + 1, b - first(r) + 1)
+end
+
+PageBuffer(v::CacheVector, a::Integer, b::Integer) = PageBuffer(v, a, b, nothing)
 
 
 mutable struct CacheIO{ℱ<:Fetcher} <: IO
@@ -300,12 +330,11 @@ end
 Data structure containing references to `CacheVector` objects providing an interface to access any file in
 a parquet file directory tree.  Is directory schema agnostic.
 """
-struct FileManager{𝒫<:AbstractPath,ℱ<:Fetcher,𝒜}
+struct FileManager{𝒫<:AbstractPath,ℱ<:Fetcher}
     main_path::𝒫  # this is guaranteed to be the path to main_fetcher
     main::CacheVector{ℱ}
-    cachevector_args::𝒜
-    use_mmap::Bool
     aux::Dict{𝒫,CacheVector{ℱ}}
+    read_opts::ReadOptions
 end
 
 Base.dirname(fm::FileManager) = dirname(fm.main_path)
@@ -334,11 +363,11 @@ function addpath!(fm::FileManager, p::AbstractPath, v::CacheVector)
     fm.aux[abspath(p)] = v
 end
 function addpath!(fm::FileManager, p::SystemPath)
-    f = _file_system_fetcher(p, fm.use_mmap)
-    addpath!(fm, p, CacheVector(f; fm.cachevector_args...))
+    f = _file_system_fetcher(p, fm.read_opts.use_mmap)
+    addpath!(fm, p, CacheVector(f, fm.read_opts))
 end
 function addpath!(fm::FileManager, p::AbstractPath)
-    addpath!(fm, p, CacheVector(Fetcher(p); fm.cachevector_args...))
+    addpath!(fm, p, CacheVector(Fetcher(p), fm.read_opts))
 end
 
 """
@@ -347,14 +376,15 @@ end
 Create a Parquet2 file manager for root path `p`, using memory mapping for opening all files if
 `use_mmap`.
 """
-function FileManager(p::AbstractPath, f::Fetcher=Fetcher(abspath(p)); use_mmap::Bool=false, kw...)
+function FileManager(p::AbstractPath, f::Fetcher, opts::ReadOptions)
     p = abspath(p)
-    v = CacheVector(f; kw...)
-    FileManager{typeof(p),fetchertype(v),typeof(kw)}(p, v, kw, use_mmap, Dict{typeof(p),typeof(v)}())
+    v = CacheVector(f, opts)
+    FileManager{typeof(p),fetchertype(v)}(p, v, Dict{typeof(p),typeof(v)}(), opts)
 end
-function FileManager(p::SystemPath; use_mmap::Bool=is_mmapable_path(p), kw...)
-    f = _file_system_fetcher(p, use_mmap)
-    FileManager(p, f; use_mmap, kw...)
+FileManager(p::AbstractPath, opts::ReadOptions) = FileManager(p, Fetcher(abspath(p)), opts)
+function FileManager(p::SystemPath, opts::ReadOptions)
+    f = _file_system_fetcher(p, opts.use_mmap)
+    FileManager(p, f, opts)
 end
 
 """
@@ -366,7 +396,7 @@ they would be specified in the parquet schema.
 """
 function FileManager(v::Union{AbstractVector{UInt8},IO},
                      dct::AbstractDict=Dict();
-                     use_mmap::Bool=false, kw...)
-    FileManager(Path(), Fetcher(v), kw, false, Dict{AbstractPath,CacheVector}(Path(k)=>v for (k,v) ∈ dct))
+                     kw...)
+    FileManager(Path(), Fetcher(v), Dict{AbstractPath,CacheVector}(Path(k)=>v for (k,v) ∈ dct), ReadOptions(;kw...))
 end
 
