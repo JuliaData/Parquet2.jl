@@ -6,7 +6,8 @@ Base.getindex(o::Options, ϕ) = getfield(o, ϕ)
 Base.pairs(o::Options) = (ϕ=>getfield(o, ϕ) for ϕ in fieldnames(ϕ))
 
 function filterkw(::Type{𝒪}, kw) where {𝒪<:Options}
-    kw = NamedTuple(ϕ=>get(kw, ϕ) for ϕ ∈ (keys(kw) ∩ fieldnames(𝒪)))
+    kw = NamedTuple(kw)
+    kw = NamedTuple(ϕ=>getproperty(kw, ϕ) for ϕ ∈ (keys(kw) ∩ fieldnames(𝒪)))
     𝒪(;kw...)
 end
 
