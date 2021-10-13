@@ -275,7 +275,7 @@ function CacheVector(f::VectorFetcher;
 end
 CacheVector(v::AbstractVector{UInt8}; kw...) = CacheVector(VectorFetcher(v); kw...)
 
-function CacheVector(f::VectorFetcher, opts::ReadOptions)
+function CacheVector(f::Fetcher, opts::ReadOptions)
     subset_length = isnothing(opts.subset_length) ? default_subset_length(f) : opts.subset_length
     CacheVector(f; subset_length, max_subsets=opts.max_subsets, preload=opts.preload)
 end
