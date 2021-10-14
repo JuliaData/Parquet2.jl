@@ -397,6 +397,9 @@ they would be specified in the parquet schema.
 function FileManager(v::Union{AbstractVector{UInt8},IO},
                      dct::AbstractDict=Dict();
                      kw...)
-    FileManager(Path(), Fetcher(v), Dict{AbstractPath,CacheVector}(Path(k)=>v for (k,v) ∈ dct), ReadOptions(;kw...))
+    p = Path()
+    f = Fetcher(v)
+    v = CacheVector(f, ReadOptions(;kw...))
+    FileManager(p, v, Dict{typeof(p),typeof(v)}(Path(k)=>v for (k,v) ∈ dct), ReadOptions(;kw...))
 end
 
