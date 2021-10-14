@@ -925,7 +925,6 @@ function PartitionNode(dir::AbstractPath; is_root::Bool=true)
     wlk = walkpath(dir) |> collect
     # this is for ensuring we only utilize directories that actually contain parquets
     paths = wlk |> Filter(p -> startswith(extension(p), "par")) |> collect
-    isempty(paths) && throw(ArgumentError("no parquet files found in $dir"))
     PartitionNode(wlk, dir, paths; is_root)
 end
 
