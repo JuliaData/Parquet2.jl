@@ -117,6 +117,37 @@ function concat_integer(v::AbstractVector)
 end
 
 
+#====================================================================================================
+    NOTE:
+
+The hash method for `AbstractUnitRange`s in Base is written such that it is consistent with other
+`AbstractVector` types.  We don't want that here, because it's O(n) which is totally
+unacceptable for us.  Therefore, we have to implement the below.
+====================================================================================================#
+struct HashableUnitRange{𝒯<:Integer} <: AbstractUnitRange{𝒯}
+    start::𝒯
+    stop::𝒯
+end
+
+HashableUnitRange{𝒯}(r::AbstractUnitRange) where {𝒯<:Integer} = HashableUnitRange{𝒯}(first(r), last(r))
+
+HashableUnitRange(r::AbstractUnitRange) = HashableUnitRange{eltype(r)}(first(r), last(r))
+
+Base.size(r::HashableUnitRange) = (r.stop - r.start + one(eltype(r)),)
+
+Base.IndexStyle(::Type{<:HashableUnitRange}) = IndexLinear()
+
+function Base.getindex(r::HashableUnitRange, i::Int)
+    @boundscheck checkbounds(r, i)
+    convert(eltype(r), r.start + i - one(eltype(r)))
+end
+
+Base.hash(r::HashableUnitRange, x::UInt) = foldr(hash, (r.start, r.stop, hash(typeof(r))), init=x)
+
+Base.:(∈)(x, r::HashableUnitRange) = r.start ≤ x ≤ r.stop
+#===================================================================================================#
+
+
 """
     NameIndex
 

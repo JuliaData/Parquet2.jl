@@ -11,11 +11,19 @@ function filterkw(::Type{𝒪}, kw) where {𝒪<:Options}
     𝒪(;kw...)
 end
 
+function Base.iterate(opts::Options, s=1)
+    s > nfields(opts) && return nothing
+    (fieldname(typeof(opts), s) => getfield(opts, s)), s+1
+end
+
+Base.length(opts::Options) = nfields(opts)
+
 
 Base.@kwdef struct ReadOptions <: Options
     support_legacy::Bool = true
     use_mmap::Bool = true
     subset_length::Union{Integer,Nothing} = nothing
     max_subsets::Integer = typemax(Int)
+    fetch_by_column::Integer = false
     preload::Bool = false
 end

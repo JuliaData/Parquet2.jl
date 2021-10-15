@@ -28,7 +28,7 @@ import .Metadata; const Meta = Metadata
 include("arrays.jl")
 include("options.jl")
 include("utils.jl")
-include("fetcher.jl")
+include("caching.jl")
 include("compression.jl")
 include("table.jl")
 include("schema.jl")

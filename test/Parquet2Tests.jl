@@ -5,12 +5,14 @@ using Parquet2
 using ReTest, Random, Dates, DecFP
 using Tables
 
+using Parquet2: Dataset
+
 const ≐ = isequal
 
 include("gentables.jl")
 
 
-testload(file::Symbol) = Parquet2.Dataset(testfilename(file))
+testload(file::Symbol) = Dataset(testfilename(file))
 
 
 # this is deliberately broken into multiple tests to be more manageable
@@ -84,6 +86,23 @@ end
         @test tbl.B == [fill("alpha", 8); fill("beta", 4)]
         @test tbl.data1 == 1.0:12.0
         @test tbl.data2 ≐ [1:11; missing]
+    end
+
+    @testset "read_modes" begin
+        tbl = random_test_table()
+        @testset "from_vector" begin
+            ds = Dataset(read(testfilename(:rand_fastparquet)))
+            table_compare(tbl, ds)
+        end
+        @testset "from_io" begin
+            open(testfilename(:rand_pyarrow)) do io
+                table_compare(tbl, Dataset(io))
+            end
+        end
+        @testset "by_column" begin
+            ds = Dataset(testfilename(:rand_fastparquet), subset_length=512, fetch_by_column=true)
+            table_compare(tbl, ds)
+        end
     end
 end
 

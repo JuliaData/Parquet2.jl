@@ -745,6 +745,11 @@ function Column(v::CacheVector, r::SchemaNode, coldict::AbstractDict, p::Abstrac
     Column{typeof(t),typeof(s),fetchertype(v)}(t, p, schp, r, n, nvals, mdat, chldrn, meta, stats)
 end
 
+# pagebuffer that ensures column is loaded
+function PageBuffer(col::Column, a::Integer, b::Integer) 
+    PageBuffer(col.data.data, a, b, col.schema_path, startindex(col), endindex(col))
+end
+
 
 """
     PageIterator
@@ -770,7 +775,7 @@ function Base.iterate(piter::PageIterator, idx::Integer=startindex(piter))
     ph, δ = readthriftδ(fio, Meta.PageHeader)
     a = idx + δ
     b = a + pagelength(ph) - 1
-    p = Page(ph, PageBuffer(piter.col.data.data, a, b))
+    p = Page(ph, PageBuffer(piter.col, a, b))
     p, b+1
 end
 

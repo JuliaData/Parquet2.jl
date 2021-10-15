@@ -222,7 +222,7 @@ function load(c::Column)
         has_any_statistics(c.statistics) && (o = VectorWithStatistics(c.statistics, o))
         o
     catch e
-        @error("column $(name(c)) hit an error when loading", exception=e, column=c)
+        @error("column \"$(name(c))\" hit an error when loading", exception=e, column=c)
         rethrow(e)
     end
 end
