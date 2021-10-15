@@ -15,9 +15,9 @@ includet("genparquet.jl")
 
 _fastparquet_test_dir() = "/home/expandingman/src/fastparquet/test-data/"
 
-wtf() = Dataset(_path())
+wtf() = Dataset(joinpath(_fastparquet_test_dir(), "nested.parq"))
 
-pywtf() = FastParquet.read(_path())
+pywtf() = FastParquet.read(joinpath(_fastparquet_test_dir(), "nested.parq"))
 
 function findlist(ds)
     sch = ds.meta_orig.schema

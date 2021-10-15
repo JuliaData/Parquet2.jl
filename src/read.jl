@@ -111,7 +111,6 @@ function loadbits(pl::PageLoader)
     reset!(pl)
     d = loadreplevels!(pl)
     r = loaddeflevels!(pl)
-    @infiltrate
     enc = encoding(pl)
     if enc == :plain
         loadbitsplain(pl, r)
@@ -213,6 +212,11 @@ are already stored as `AbstractVector`s in the schema, so this function is used 
 for `Column` and `AbstractVector` objects.
 """
 function load(c::Column)
+    #NOTE: the following is needed if we don't support nested types in order to not error
+    if c.type isa ParqTree
+        @warn("column \"$(name(c))\" is nested and not supported by Parquet2.jl")
+        return Fill((;), nvalues(c))
+    end
     try
         pl = [PageLoader(c, i) for i ∈ 1:npages(c)]
         o = if isdictencoded(c)
