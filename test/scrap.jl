@@ -9,8 +9,17 @@ using Parquet2: Fetcher, VectorFetcher
 using Parquet2: BitUnpackVector
 using Parquet2: nrowgroups
 
+using Parquet2: name, children, pages!, thriftget
+
 includet("genparquet.jl")
 
-function wtf()
-    ds = Dataset("data/std_fastparquet.parq", subset_length=4096, fetch_by_column=true)
+_fastparquet_test_dir() = "/home/expandingman/src/fastparquet/test-data/"
+
+wtf() = Dataset(_path())
+
+pywtf() = FastParquet.read(_path())
+
+function findlist(ds)
+    sch = ds.meta_orig.schema
+    [thriftget(n, :name, nothing)=>thriftget(n, :converted_type, nothing) for n ∈ sch]
 end

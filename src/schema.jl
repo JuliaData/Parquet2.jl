@@ -28,8 +28,8 @@ Describes a type specified by the parquet standard metadata.
 abstract type ParquetType end
 
 # for non-leaf nodes
-struct ParqNoType <: ParquetType end
-juliatype(::ParqNoType)::Type{Nothing} = Nothing
+struct ParqTree <: ParquetType end
+juliatype(::ParqTree) = NamedTuple
 
 abstract type ParquetBitsType <: ParquetType end
 
@@ -199,7 +199,7 @@ The possible types are described in the parquet specification
 [here](https://github.com/apache/parquet-format/blob/master/Encodings.md#plain-plain--0).
 """
 function parqbasetype(s::Meta.SchemaElement)
-    hasproperty(s, :_type) || return ParqNoType()
+    hasproperty(s, :_type) || return ParqTree()
     parqbasetype(s._type, thriftget(s, :type_length, 0))
 end
 parqbasetype(t::Integer, pt::ParquetType) = parqbasetype(t, valuesize(pt))
@@ -586,7 +586,7 @@ v = Parquet2.load(c)  # load column values as a lazy AbstractVector
 v[:]  # fully load values into memory
 ```
 """
-struct Column{𝒯<:ParquetType,𝒮<:Union{ParquetBitsType,ParqNoType},ℱ<:Fetcher}
+struct Column{𝒯<:ParquetType,𝒮<:Union{ParquetBitsType,ParqTree},ℱ<:Fetcher}
     type::𝒯
     file_path::AbstractPath
     schema_path::Vector{String}
@@ -738,7 +738,7 @@ function Column(v::CacheVector, r::SchemaNode, coldict::AbstractDict, p::Abstrac
     mdat = columndata(v, mc, n.elsize)  # constructor, but may return nothing
     meta = unpack_thrift_metadata(thriftget(mc, :meta_data, nothing))
     t = n.type
-    s = isnothing(mdat) ? ParqNoType() : parqbasetype(mdat)
+    s = isnothing(mdat) ? ParqTree() : parqbasetype(mdat)
     chldrn = columnchildren(v, r, n, coldict, p, schp, nvals)
     stats = ColumnStatistics(t, mc)
     nvals = isnothing(mc) ? nvals : mc.meta_data.num_values
@@ -746,7 +746,7 @@ function Column(v::CacheVector, r::SchemaNode, coldict::AbstractDict, p::Abstrac
 end
 
 # pagebuffer that ensures column is loaded
-function PageBuffer(col::Column, a::Integer, b::Integer) 
+function PageBuffer(col::Column, a::Integer, b::Integer)
     PageBuffer(col.data.data, a, b, col.schema_path, startindex(col), endindex(col))
 end
 
@@ -881,8 +881,9 @@ isdictencoded(pl::PageLoader) = encoding(pl) ∈ (:plain_dictionary, :rle_dictio
 
 isdictpool(pl::PageLoader) = pl.page.header isa DictionaryPageHeader
 
-hasnullmask(pl::PageLoader, md::Integer=maxdeflevel(pl)) = md ≥ 1 && !isdictpool(pl)
+hasdeflevels(pl::PageLoader, md::Integer=maxdeflevel(pl)) = md ≥ 1 && !isdictpool(pl)
 
+hasreplevels(pl::PageLoader, mr::Integer=maxreplevel(pl)) = mr ≥ 1 && !isdictpool(pl)
 
 """
     PartitionNode

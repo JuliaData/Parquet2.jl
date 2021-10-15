@@ -45,18 +45,20 @@ function _loadbitsnullable(::Type{<:Array}, u::AbstractVector{UInt8}, r::Abstrac
     v
 end
 
-#TODO:!! add comprehensive set of options for loading methods!
-
-function loadnullmask!(pl::PageLoader)
-    md = maxdeflevel(pl)
-    hasnullmask(pl, md) || return nothing
+function _loadlevels!(maxlevel, haslevels, pl::PageLoader)
+    m = maxlevel(pl)
+    haslevels(pl) || return nothing
     io = IOBuffer(view(pl))
-    r = decodehybrid(Vector{UInt32}, io, bitwidth(md), nvalues(pl))
-    #r = decodehybrid(io, UInt32, bitwidth(md), nvalues(pl))
+    #TODO: is nvalues always correct argument?
+    l = decodehybrid(Vector{UInt32}, io, bitwidth(m), nvalues(pl))
     pl.δ += position(io)
-    pl.n_non_null = count(!iszero, r)
-    r
+    pl.n_non_null = count(!iszero, l)
+    l
 end
+
+loaddeflevels!(pl::PageLoader) = _loadlevels!(maxdeflevel, hasdeflevels, pl)
+
+loadreplevels!(pl::PageLoader) = _loadlevels!(maxreplevel, hasreplevels, pl)
 
 function loadbitsplain(::Type{𝒯}, pl::PageLoader, ::Nothing=nothing) where {𝒯}
     n = nvalues(pl)
@@ -107,7 +109,9 @@ end
 
 function loadbits(pl::PageLoader)
     reset!(pl)
-    r = loadnullmask!(pl)
+    d = loadreplevels!(pl)
+    r = loaddeflevels!(pl)
+    @infiltrate
     enc = encoding(pl)
     if enc == :plain
         loadbitsplain(pl, r)
