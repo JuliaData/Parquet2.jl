@@ -15,11 +15,8 @@ includet("genparquet.jl")
 
 _fastparquet_test_dir() = "/home/expandingman/src/fastparquet/test-data/"
 
-wtf() = Dataset(joinpath(_fastparquet_test_dir(), "nested.parq"))
+_sparkparq() = joinpath(_fastparquet_test_dir(), "spark-date-empty-rg.parq")
 
-pywtf() = FastParquet.read(joinpath(_fastparquet_test_dir(), "nested.parq"))
-
-function findlist(ds)
-    sch = ds.meta_orig.schema
-    [thriftget(n, :name, nothing)=>thriftget(n, :converted_type, nothing) for n ∈ sch]
-end
+#TODO: want to be able to read schema from first file and row groups from all in directory as in
+# spark-date-empty-rg example
+# should work even when directories are nested!!!
