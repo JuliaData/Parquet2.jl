@@ -69,12 +69,6 @@ function Dataset(fm::FileManager, opts::ReadOptions)
 end
 Dataset(fm::FileManager; kw...) = Dataset(fm, ReadOptions(;kw...))
 function Dataset(p::AbstractPath; kw...)
-    if isdir(p)
-        p = joinpath(p, "_metadata")
-        isfile(p) || throw(ArgumentError("directory $(dirname(p)) does not contain a parquet metadata file"))
-    elseif !isfile(p)
-        throw(ArgumentError("$p does not exist"))
-    end
     opts = filterkw(ReadOptions, kw)
     Dataset(FileManager(p, opts), opts)
 end

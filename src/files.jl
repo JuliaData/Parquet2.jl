@@ -1,0 +1,164 @@
+
+"""
+    maybeparqfile(p)
+
+Whether or not we think something is a parquet file based entirely on its file name.  Does not
+include metadata.
+"""
+maybeparqfile(p::AbstractPath) = startswith(extension(p), "parq")
+
+"""
+    FileManager
+
+Data structure containing references to `CacheVector` objects providing an interface to access any file in
+a parquet file directory tree.  Is directory schema agnostic.
+"""
+struct FileManager{𝒫<:AbstractPath,ℱ<:Fetcher}
+    main_path::𝒫  # this is guaranteed to be the path to main_fetcher
+    main::CacheVector{ℱ}
+    aux::Dict{𝒫,Union{Nothing,CacheVector{ℱ}}}
+    read_opts::ReadOptions
+end
+
+Base.dirname(fm::FileManager) = dirname(fm.main_path)
+
+Base.joinpath(fm::FileManager, a...) = joinpath(dirname(fm), a...)
+
+mainpath(fm::FileManager) = fm.main_path
+
+CacheVector(fm::FileManager, p::AbstractPath) = CacheVector(Fetcher(p; use_mmap=fm.read_opts.use_mmap), fm.read_opts)
+
+function Base.get(fm::FileManager, p::AbstractPath) 
+    p = abspath(p) # I don't *think* this can ever result in remote calls...
+    v = get(fm.aux, p, missing)
+    ismissing(p) && throw(ArgumentError("path \"$p\" not known to Parquet2.FileManager"))
+    if isnothing(v)
+        v = CacheVector(fm, p)
+        fm.aux[p] = v
+    end
+    v
+end
+Base.get(fm::FileManager) = fm.main
+
+auxpaths(fm::FileManager) = keys(fm.aux)
+
+# handle closing in cases where file handles are opened
+function Base.close(fm::FileManager)
+    close(fm.main.fetcher)
+    values(fm.aux) |> Filter(!isnothing) |> Map(v -> v.fetcher) |> Map(close) |> foldxl(right)
+end
+
+"""
+    addpath!(fm::FileManager, p::AbstractPath)
+
+Add the path of a file object to be managed.  Data will be retrieved with a `Fetcher(p)`.
+"""
+addpath!(fm::FileManager, p::AbstractPath, v::CacheVector) = (fm.aux[abspath(p)] = v)
+addpath!(fm::FileManager, p::AbstractPath) = addpath!(fm, p, CacheVector(fm, p))
+
+function _FileManager_file(p::AbstractPath, opts::ReadOptions)
+    p = abspath(p)
+    v = CacheVector(Fetcher(p; use_mmap=opts.use_mmap))
+    FileManager{typeof(p),fetchertype(v)}(p, v, Dict(), opts)
+end
+
+function _FileManager_dir(p::AbstractPath, opts::ReadOptions)
+    p = abspath(p)
+    # this should be the *only* call made to walkpath
+    main = Ref{typeof(p)}()
+    fs = walkpath(p) |> Filter() do q
+        isdir(q) && return false
+        if basename(q) == "_metadata" && parent(q) == p
+            main[] = q
+            return false
+        end
+        maybeparqfile(q)
+    end |> collect |> sort!
+    isassigned(main) || (main[] = popfirst!(q))
+    v = CacheVector(Fetcher(main[]), opts)
+    dct = Dict{typeof(p),Union{typeof(v),Nothing}}(q=>nothing for q ∈ fs)
+    FileManager{typeof(p),fetchertype(v)}(main[], v, dct, opts)
+end
+
+"""
+    FileManager(p::AbstractPath; use_mmap=true)
+
+Create a Parquet2 file manager for root path `p`, using memory mapping for opening all files if
+`use_mmap`.
+"""
+function FileManager(p::AbstractPath, opts::ReadOptions=ReadOptions())
+    isdir(p) ? _FileManager_dir(p, opts) : _FileManager_file(p, opts)
+end
+FileManager(p::AbstractString, opts::ReadOptions=ReadOptions()) = FileManager(Path(p), opts)
+
+"""
+    FileManager(v::AbstractVector, other_buffers::AbstractDict)
+
+Create a Parquet2 file manager object directly only in-memory data.  Secondary buffers can be provided in a
+dictionary with keys that are strings or `AbstractPath` objects giving the paths of the other buffers as
+they would be specified in the parquet schema.
+"""
+function FileManager(v::Union{AbstractVector{UInt8},IO},
+                     dct::AbstractDict=Dict();
+                     kw...)
+    p = Path()
+    f = Fetcher(v)
+    v = CacheVector(f, ReadOptions(;kw...))
+    dct = Dict{typeof(p),Union{Nothing,typeof(v)}}(Path(k)=>CacheVector(v, opts) for (k,v) ∈ dct)
+    FileManager(p, v, dct, ReadOptions(;kw...))
+end
+
+
+"""
+    PartitionNode
+
+Representation of a node in a hive parquet schema partition tree.  Sastisfies the
+[AbstractTrees](https://github.com/JuliaCollections/AbstractTrees.jl) interface.
+"""
+struct PartitionNode{𝒫<:AbstractPath}
+    is_root::Bool
+    path::𝒫
+    name::String
+    value::String
+    children::Vector{PartitionNode{𝒫}}
+end
+
+AbstractTrees.children(n::PartitionNode) = n.children
+
+function PartitionNode(wlk, dir::AbstractPath; is_root::Bool=false)
+    name, value = if is_root
+        "", ""
+    else
+        o = split(string(filename(dir)), "=")
+        # we assume that if this only has one element it is the name
+        length(o) == 1 ? (o[1], "") : (o[1], o[2])
+    end
+    # wlk is result of walkpath; must only be called once because of remote file systems
+    ch = wlk |> Filter(p -> parent(p) == dir) |> Filter(p -> occursin("=", string(filename(p)))) |> collect
+    # the below is because lazy recursion is horribly confusing
+    ch = [PartitionNode(wlk, p; is_root=false) for p ∈ ch]
+    PartitionNode{typeof(dir)}(is_root, dir, name, value, ch)
+end
+
+function PartitionNode(dir::AbstractPath, files; kw...)
+    wlk = files |> Map() do q
+        #TODO: calling Set(parents(ρ)) repeatedly is very inefficient
+        parents(q) |> Filter(ρ -> dir ∈ Set(parents(ρ)))
+    end |> Cat() |> collect
+    PartitionNode(wlk, dir; kw...)
+end
+
+# use this function to create a dict that lives in RowGroups
+function columns(n::PartitionNode{𝒫}, dir::𝒫, ℓ::Integer) where {𝒫<:AbstractPath}
+    prs = Set(parents(dir))  # this is not returned as a set by default
+    ns = PreOrderDFS(n) |> Filter(ν -> !ν.is_root) |> Filter(ν -> ν.path ∈ prs) |> Map() do ν
+        ν.name => Fill{String}(ν.value, ℓ)
+    end |> OrderedDict
+end
+
+columnnames(n::PartitionNode) = PreOrderDFS(n) |> Filter(ν -> !ν.is_root) |> Map(ν -> ν.name) |> Unique() |> collect
+
+PartitionNode() = PartitionNode(true, Path(), "", "", PartitionNode{typeof(Path())}[])
+
+PartitionNode(fm::FileManager) = PartitionNode(dirname(fm), keys(fm.aux); is_root=true)
+

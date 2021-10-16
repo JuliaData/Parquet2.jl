@@ -885,71 +885,6 @@ hasdeflevels(pl::PageLoader, md::Integer=maxdeflevel(pl)) = md ≥ 1 && !isdictp
 
 hasreplevels(pl::PageLoader, mr::Integer=maxreplevel(pl)) = mr ≥ 1 && !isdictpool(pl)
 
-"""
-    PartitionNode
-
-Representation of a node in a hive parquet schema partition tree.  Sastisfies the
-[AbstractTrees](https://github.com/JuliaCollections/AbstractTrees.jl) interface.
-"""
-struct PartitionNode{𝒫<:AbstractPath}
-    is_root::Bool
-    path::𝒫
-    name::String
-    value::String
-    children::Vector{PartitionNode{𝒫}}
-end
-
-AbstractTrees.children(n::PartitionNode) = n.children
-
-function PartitionNode(wlk, dir::AbstractPath; is_root::Bool=false)
-    name, value = if is_root
-        "", ""
-    else
-        o = split(string(filename(dir)), "=")
-        # we assume that if this only has one element it is the name
-        length(o) == 1 ? (o[1], "") : (o[1], o[2])
-    end
-    # wlk is result of walkpath; must only be called once because of remote file systems
-    ch = wlk |> Filter(p -> parent(p) == dir) |> Filter(p -> occursin("=", string(filename(p)))) |> collect
-    # the below is because lazy recursion is horribly confusing
-    ch = [PartitionNode(wlk, p; is_root=false) for p ∈ ch]
-    PartitionNode{typeof(dir)}(is_root, dir, name, value, ch)
-end
-function PartitionNode(wlk, dir::AbstractPath,
-                       paths::AbstractVector{<:AbstractPath};  # paths of actual parquet files
-                       is_root::Bool=true)
-    pp = paths |> Map(parents) |> Cat() |> Set
-    wlk = wlk |> Filter(isdir) |> Filter(p -> p ∈ pp) |> collect
-    # on remote filesystems walkpath may not be cheap, only call once
-    PartitionNode(wlk, dir; is_root)
-end
-function PartitionNode(dir::AbstractPath, paths::AbstractVector{<:AbstractPath}; is_root::Bool=true)
-    PartitionNode(collect(walkpath(dir)), dir, paths; is_root)
-end
-function PartitionNode(dir::AbstractPath; is_root::Bool=true)
-    # very important that `walkdir` is only called once, that's why we have this separate method
-    wlk = walkpath(dir) |> collect
-    # this is for ensuring we only utilize directories that actually contain parquets
-    paths = wlk |> Filter(p -> startswith(extension(p), "par")) |> collect
-    PartitionNode(wlk, dir, paths; is_root)
-end
-
-# use this function to create a dict that lives in RowGroups
-function columns(n::PartitionNode{𝒫}, dir::𝒫, ℓ::Integer) where {𝒫<:AbstractPath}
-    ns = PreOrderDFS(n) |> Filter(ν -> !ν.is_root) |> Filter(ν -> ν.path ∈ parents(dir)) |> Map() do ν
-        ν.name => Fill{String}(ν.value, ℓ)
-    end |> OrderedDict
-end
-
-columnnames(n::PartitionNode) = PreOrderDFS(n) |> Filter(ν -> !ν.is_root) |> Map(ν -> ν.name) |> Unique() |> collect
-
-PartitionNode() = PartitionNode(true, Path(), "", "", PartitionNode{typeof(Path())}[])
-
-function PartitionNode(fm::FileManager)
-    dir = dirname(fm)
-    isempty(dir) ? PartitionNode() : PartitionNode(dir)
-end
-
 
 """
     RowGroup <: ParquetTable
@@ -999,12 +934,22 @@ struct RowGroup{ℱ<:FileManager} <: ParquetTable
 end
 
 # this is only for columns in the first generation
-function _construct_column(nm::AbstractString, r::SchemaNode, coldict::AbstractDict, fm::FileManager, nvals::Integer)
+function _construct_column(nm::AbstractString, r::SchemaNode, coldict::AbstractDict, fm::FileManager, nvals::Integer,
+                           current_file::AbstractPath)
     c = get(coldict, [nm], nothing)
     p = isnothing(c) ? "" : thriftget(c, :file_path, "")
-    if isempty(p)
+    if isempty(p)  # no path specified, must be in main
+        if isempty(current_file)
+            p = mainpath(fm)
+            v = get(fm)
+        else
+            p = current_file
+            v = get(fm, p)
+        end
         p = mainpath(fm)
         v = get(fm)
+    elseif p ∈ auxpaths(fm)
+        v = get(fm, p)
     else
         p = joinpath(fm, p)
         v = addpath!(fm, p)
@@ -1022,11 +967,13 @@ function _hive_partition_cols(fm::FileManager, ptree::PartitionNode, cols, nrows
 end
 
 function RowGroup(fm::FileManager, r::SchemaNode, rg::Meta.RowGroup,
-                  ptree::PartitionNode=PartitionNode(fm))
+                  ptree::PartitionNode=PartitionNode(fm);
+                  current_file::AbstractPath=Path(),
+                 )
     idx = hasproperty(rg, :file_offset) ? rg.file_offset+1 : nothing
     coldict = Dict(c.meta_data.path_in_schema=>c for c ∈ rg.columns)
     nvals = rg.num_rows
-    cols = children(r) |> Map(name) |> Map(nm -> _construct_column(nm, r, coldict, fm, nvals)) |> collect
+    cols = children(r) |> Map(name) |> Map(nm -> _construct_column(nm, r, coldict, fm, nvals, current_file)) |> collect
     pcols = _hive_partition_cols(fm, ptree, cols, rg.num_rows)
     nidx = (keys(pcols), cols |> Map(name)) |> Cat() |> collect |> NameIndex
     RowGroup{typeof(fm)}(fm, r, cols, rg.total_byte_size, rg.num_rows,
