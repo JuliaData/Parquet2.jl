@@ -17,6 +17,8 @@ _fastparquet_test_dir() = "/home/expandingman/src/fastparquet/test-data/"
 
 _sparkparq() = joinpath(_fastparquet_test_dir(), "spark-date-empty-rg.parq")
 
+testset() = Dataset(joinpath(_fastparquet_test_dir(), "map-test.snappy.parquet"))
+
 #TODO: want to be able to read schema from first file and row groups from all in directory as in
 # spark-date-empty-rg example
 # should work even when directories are nested!!!
