@@ -113,7 +113,7 @@ PageBuffer(f::VectorFetcher, a::Integer, b::Integer) = PageBuffer(f.v, a, b)
 is_mmapable_path(p::AbstractPath) = false
 is_mmapable_path(p::SystemPath) = true
 
-function Fetcher(p::AbstractPath; kw...) 
+function Fetcher(p::AbstractPath; kw...)
     # fall back to vector rather than IO because it is more likely to have an implementation for
     # unknown path types
     VectorFetcher(read(p); kw...)
@@ -203,6 +203,9 @@ function Base.getindex(v::CacheVector, ab::AbstractUnitRange{<:Integer})
         end |> Cat() |> collect
     end
 end
+
+#FIX:!! column indices are also by row group you moron!
+# probably need to use row group start location rather than number
 
 function setcolumnsubset!(v::CacheVector, p::AbstractVector{<:AbstractString}, r::AbstractUnitRange)
     v.column_subsets[p] = HashableUnitRange{Int}(r)
