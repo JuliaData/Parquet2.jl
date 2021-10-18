@@ -148,10 +148,8 @@ CacheVector(f::Fetcher; subset_length=default_subset_length(f), max_subsets=type
 """
 struct CacheVector{ℱ} <: AbstractArray{UInt8,1}
     cache::LRU{HashableUnitRange{Int},Vector{UInt8}}
-    column_subsets::Dict{Vector{String},HashableUnitRange{Int}}
     subset_length::Int
     n_subsets::Int
-    fetch_by_column::Bool
     fetcher::ℱ
 end
 
@@ -204,19 +202,6 @@ function Base.getindex(v::CacheVector, ab::AbstractUnitRange{<:Integer})
     end
 end
 
-#FIX:!! column indices are also by row group you moron!
-# probably need to use row group start location rather than number
-
-function setcolumnsubset!(v::CacheVector, p::AbstractVector{<:AbstractString}, r::AbstractUnitRange)
-    v.column_subsets[p] = HashableUnitRange{Int}(r)
-end
-
-function fetchcolumn!(v::CacheVector, p::AbstractVector{<:AbstractString})
-    r = get(v.column_subsets, p, nothing)
-    isnothing(r) && throw(ArgumentError("tried to fetch data for column $n but indices are unknown"))
-    get!(v, r)
-end
-
 fetchertype(v::CacheVector{ℱ}) where {ℱ} = ℱ
 
 Base.getindex(v::CacheVector, ::Colon) = getindex(v, firstindex(v):lastindex(v))
@@ -234,26 +219,22 @@ ncached(v::CacheVector) = length(v.cache)
 
 function _CacheVector_nopreload(f::Fetcher;
                                 subset_length::Integer=default_subset_length(f),
-                                fetch_by_column::Bool=false,
                                 max_subsets::Integer=typemax(Int))
     nsbs = ÷(length(f), subset_length, RoundUp)
     CacheVector(LRU{HashableUnitRange{Int},Vector{UInt8}}(;maxsize=max_subsets),
-                Dict{Vector{String},HashableUnitRange{Int}}(),
-                subset_length, nsbs, fetch_by_column, f)
+                subset_length, nsbs, f)
 end
 
 function CacheVector(f::Fetcher;
                      subset_length::Integer=default_subset_length(f),
                      max_subsets::Integer=typemax(Int),
-                     fetch_by_column::Bool=false,
                      preload::Bool=false,
                     )
-    _CacheVector_nopreload(f; subset_length, max_subsets, fetch_by_column)
+    _CacheVector_nopreload(f; subset_length, max_subsets)
 end
 function CacheVector(f::VectorFetcher;
                      subset_length::Integer=default_subset_length(f),
                      max_subsets::Integer=typemax(Int),
-                     fetch_by_column::Bool=false,
                      preload::Bool=true,
                     )
     if preload
@@ -261,7 +242,7 @@ function CacheVector(f::VectorFetcher;
         c[HashableUnitRange(1:length(f.v))] = f.v
         CacheVector(c, Dict{Vector{String},HashableUnitRange{Int}}(), length(f.v), 1, false, f)
     else
-        _CacheVector_nopreload(f; subset_length, max_subsets, fetch_by_column)
+        _CacheVector_nopreload(f; subset_length, max_subsets)
     end
 end
 CacheVector(v::AbstractVector{UInt8}; kw...) = CacheVector(VectorFetcher(v); kw...)
@@ -270,7 +251,6 @@ function CacheVector(f::Fetcher, opts::ReadOptions)
     subset_length = isnothing(opts.subset_length) ? default_subset_length(f) : opts.subset_length
     CacheVector(f;
                 subset_length, max_subsets=opts.max_subsets, preload=opts.preload,
-                fetch_by_column=opts.fetch_by_column
                )
 end
 CacheVector(v::AbstractVector{UInt8}, opts::ReadOptions) = CacheVector(VectorFetcher(v), opts)
@@ -284,15 +264,6 @@ function PageBuffer(v::CacheVector, a::Integer, b::Integer)
         w = v[a:b]
         PageBuffer(w, 1, length(w))
     end
-end
-
-function PageBuffer(v::CacheVector, a::Integer, b::Integer,
-                    p::AbstractVector{<:AbstractString}, α::Integer, β::Integer)
-    v.fetch_by_column || return PageBuffer(v, a, b)
-    r = get(v.column_subsets, p, nothing)
-    isnothing(r) && (r = setcolumnsubset!(v, p, α:β))
-    w = get!(v, r)
-    PageBuffer(w, a - first(r) + 1, b - first(r) + 1)
 end
 
 

@@ -70,8 +70,22 @@ Converts to `𝒯`, unless `nothing`, in which case return `nothing`.  Useful fo
 convertnothing(::Type{𝒯}, x) where {𝒯} = convert(𝒯, x)
 convertnothing(::Type, ::Nothing) = nothing
 
-readthrift(v::AbstractVector{UInt8}, ::Type{𝒯}) where {𝒯} = read(TCompactProtocol(TMemoryTransport(v)), 𝒯)
-readthrift(io::IO, ::Type{𝒯}) where {𝒯} = read(TCompactProtocol(TFileTransport(io)), 𝒯)
+function readthrift(v::AbstractVector{UInt8}, ::Type{𝒯}) where {𝒯}
+    try
+        read(TCompactProtocol(TMemoryTransport(v)), 𝒯)
+    catch e
+        @error("error encountered reading Thrift metadata for parquet. May indicate a corrupt file")
+        rethrow(e)
+    end
+end
+function readthrift(io::IO, ::Type{𝒯}) where {𝒯}
+    try
+        read(TCompactProtocol(TFileTransport(io)), 𝒯)
+    catch e
+        @error("error encountered reading Thrift metadata for parquet. May indicate a corrupt file")
+        rethrow(e)
+    end
+end
 
 function readthrift(io::IO, ::Type{𝒯}, i::Integer) where {𝒯}
     fixedpos(io) do o

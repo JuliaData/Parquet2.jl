@@ -553,6 +553,7 @@ struct ColumnData{𝒮<:ParquetBitsType,ℱ<:Fetcher}
     index_page_offset::Union{Int,Nothing}
     dict_page_offset::Union{Int,Nothing}
     pages::Vector{Page}
+    fetch_by_column::Bool
     compression_codec::Symbol
     decompressor::Function
     compressor::Function
@@ -699,7 +700,7 @@ Get the key `k` from the key-value metadata for column `col`, returning `default
 """
 metadata(col::Column, k::AbstractString, default=nothing) = get(metadata(col), k, default)
 
-function columndata(v::CacheVector, mc::Meta.Column, elsize::Integer)
+function columndata(v::CacheVector, mc::Meta.Column, elsize::Integer; read_opts::ReadOptions=ReadOptions())
     m = mc.meta_data
     s = parqbasetype(m._type, elsize)
     cmp = getcompressor(m.codec)
@@ -710,7 +711,9 @@ function columndata(v::CacheVector, mc::Meta.Column, elsize::Integer)
                                          m.data_page_offset,
                                          thriftget(mc, :index_page_offset, nothing),
                                          thriftget(mc, :dict_page_offset, nothing),
-                                         Page[], getcodecname(m.codec), dcmp, cmp
+                                         Page[],
+                                         read_opts.fetch_by_column,
+                                         getcodecname(m.codec), dcmp, cmp
                                         )
 end
 columndata(::CacheVector, ::Nothing, ::Integer) = nothing
@@ -731,11 +734,12 @@ function columnchildren(v::CacheVector, r::SchemaNode, n::SchemaNode,
 end
 
 function Column(v::CacheVector, r::SchemaNode, coldict::AbstractDict, p::AbstractPath,
-                schp::AbstractVector{<:AbstractString}, nvals::Integer,
+                schp::AbstractVector{<:AbstractString}, nvals::Integer;
+                read_opts::ReadOptions=ReadOptions(),
                )
     n = r[schp]
     mc = get(coldict, schp, nothing)
-    mdat = columndata(v, mc, n.elsize)  # constructor, but may return nothing
+    mdat = columndata(v, mc, n.elsize; read_opts)  # constructor, but may return nothing
     meta = unpack_thrift_metadata(thriftget(mc, :meta_data, nothing))
     t = n.type
     s = isnothing(mdat) ? ParqTree() : parqbasetype(mdat)
@@ -745,9 +749,14 @@ function Column(v::CacheVector, r::SchemaNode, coldict::AbstractDict, p::Abstrac
     Column{typeof(t),typeof(s),fetchertype(v)}(t, p, schp, r, n, nvals, mdat, chldrn, meta, stats)
 end
 
-# pagebuffer that ensures column is loaded
+# only this method checks if we should load by column
 function PageBuffer(col::Column, a::Integer, b::Integer)
-    PageBuffer(col.data.data, a, b, col.schema_path, startindex(col), endindex(col))
+    if col.data.fetch_by_column
+        w = get!(col.data.data, startindex(col):endindex(col))
+        PageBuffer(w, a - startindex(col) + 1, b - startindex(col) + 1)
+    else
+        PageBuffer(col.data.data, a, b)
+    end
 end
 
 
@@ -935,7 +944,7 @@ end
 
 # this is only for columns in the first generation
 function _construct_column(nm::AbstractString, r::SchemaNode, coldict::AbstractDict, fm::FileManager, nvals::Integer,
-                           current_file::AbstractPath)
+                           current_file::AbstractPath; read_opts::ReadOptions=ReadOptions())
     c = get(coldict, [nm], nothing)
     p = isnothing(c) ? "" : thriftget(c, :file_path, "")
     if isempty(p)  # no path specified, must be in main
@@ -954,7 +963,7 @@ function _construct_column(nm::AbstractString, r::SchemaNode, coldict::AbstractD
         p = joinpath(fm, p)
         v = addpath!(fm, p)
     end
-    Column(v, r, coldict, p, [nm], nvals)
+    Column(v, r, coldict, p, [nm], nvals; read_opts)
 end
 
 # determine if the row group is part of a hive partition schema
@@ -973,7 +982,9 @@ function RowGroup(fm::FileManager, r::SchemaNode, rg::Meta.RowGroup,
     idx = hasproperty(rg, :file_offset) ? rg.file_offset+1 : nothing
     coldict = Dict(c.meta_data.path_in_schema=>c for c ∈ rg.columns)
     nvals = rg.num_rows
-    cols = children(r) |> Map(name) |> Map(nm -> _construct_column(nm, r, coldict, fm, nvals, current_file)) |> collect
+    cols = children(r) |> Map(name) |> Map() do nm
+        _construct_column(nm, r, coldict, fm, nvals, current_file; read_opts=fm.read_opts)
+    end |> collect
     pcols = _hive_partition_cols(fm, ptree, cols, rg.num_rows)
     nidx = (keys(pcols), cols |> Map(name)) |> Cat() |> collect |> NameIndex
     RowGroup{typeof(fm)}(fm, r, cols, rg.total_byte_size, rg.num_rows,
