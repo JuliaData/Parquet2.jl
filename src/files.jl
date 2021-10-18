@@ -58,7 +58,7 @@ addpath!(fm::FileManager, p::AbstractPath) = addpath!(fm, p, CacheVector(fm, p))
 
 function _FileManager_file(p::AbstractPath, opts::ReadOptions)
     p = abspath(p)
-    v = CacheVector(Fetcher(p; use_mmap=opts.use_mmap))
+    v = CacheVector(Fetcher(p; use_mmap=opts.use_mmap), opts)
     FileManager{typeof(p),fetchertype(v)}(p, v, Dict(), opts)
 end
 
