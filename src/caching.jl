@@ -240,7 +240,7 @@ function CacheVector(f::VectorFetcher;
     if preload
         c = LRU{HashableUnitRange{Int},Vector{UInt8}}(;maxsize=max_subsets)
         c[HashableUnitRange(1:length(f.v))] = f.v
-        CacheVector(c, Dict{Vector{String},HashableUnitRange{Int}}(), length(f.v), 1, false, f)
+        CacheVector(c, length(f.v), 1, f)
     else
         _CacheVector_nopreload(f; subset_length, max_subsets)
     end
@@ -267,16 +267,34 @@ function PageBuffer(v::CacheVector, a::Integer, b::Integer)
 end
 
 
+"""
+    CacheIO
+
+Wraps a `CacheVector` object in an `IO` interface.  By default, the `IO` will read from the `CacheVector` normally
+and caching occurs as it would if indexing the `CacheVector` directly.  If a range is provided, *only* data
+from that range will be used, and reading past it will result in an error.
+"""
 mutable struct CacheIO{ℱ<:Fetcher} <: IO
     v::CacheVector{ℱ}
+    range::HashableUnitRange{Int}
     pos::Int
+
+    CacheIO(v::CacheVector, range::AbstractUnitRange=1:length(v), pos::Integer=0) = new{fetchertype(v)}(v, range, pos)
 end
 
-CacheIO(v::CacheVector) = CacheIO(v, 0)
+CacheIO(v::CacheVector, pos::Integer) = CacheIO(v, 1:length(v), pos)
 
-Base.eof(io::CacheIO) = io.pos ≥ length(io.v)
+Base.eof(io::CacheIO) = io.pos ≥ last(io.range)
 
-Base.read(io::CacheIO, ::Type{UInt8})  = io.v[io.pos += 1]
+function Base.read(io::CacheIO, ::Type{UInt8})
+    if first(io.range) == 1
+        @inbounds io.v[io.pos += 1]
+    else
+        w = get!(io.v, io.range)
+        io.pos += 1
+        @inbounds w[io.pos - first(io.range) + 1]
+    end
+end
 
 Base.seek(io::CacheIO, pos::Integer) = (io.pos = pos; nothing)
 Base.seekstart(io::CacheIO) = seek(io, 0)
@@ -284,8 +302,13 @@ Base.seekstart(io::CacheIO) = seek(io, 0)
 Base.position(io::CacheIO) = io.pos
 
 function Base.unsafe_read(io::CacheIO, p::Ptr{UInt8}, n::UInt)
-    pb = PageBuffer(io.v, io.pos+1, io.pos+n)
+    pb = if first(io.range) == 1  # we don't need a special get!
+        PageBuffer(io.v, io.pos+1, io.pos+n)
+    else  # we are asking to use a special get!
+        w = get!(io.v, io.range)
+        PageBuffer(w, io.pos + 1 - first(io.range) + 1, length(w))
+    end
     io.pos += n
-    unsafe_copyto!(p, pointer(pb.v, pb.a), length(pb))
+    unsafe_copyto!(p, pointer(pb.v, pb.a), n)
 end
 

@@ -18,8 +18,8 @@ _fastparquet_test_dir() = "/home/expandingman/src/fastparquet/test-data/"
 _sparkparq() = joinpath(_fastparquet_test_dir(), "spark-date-empty-rg.parq")
 
 function wtf()
-    v = CatVector(([1,2],[3,4]))
-    halve(enumerate(v.ranges))
+    ds = testload(:std_pyarrow, subset_length=16*1024, fetch_by_column=true)
+    ds, get(ds), ds[1][1]
 end
 
 

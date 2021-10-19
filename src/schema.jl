@@ -749,10 +749,12 @@ function Column(v::CacheVector, r::SchemaNode, coldict::AbstractDict, p::Abstrac
     Column{typeof(t),typeof(s),fetchertype(v)}(t, p, schp, r, n, nvals, mdat, chldrn, meta, stats)
 end
 
+Base.get!(col::Column) = get!(col.data.data, startindex(col):endindex(col))
+
 # only this method checks if we should load by column
 function PageBuffer(col::Column, a::Integer, b::Integer)
     if col.data.fetch_by_column
-        w = get!(col.data.data, startindex(col):endindex(col))
+        w = get!(col)
         PageBuffer(w, a - startindex(col) + 1, b - startindex(col) + 1)
     else
         PageBuffer(col.data.data, a, b)
@@ -778,13 +780,13 @@ endindex(piter::PageIterator) = endindex(piter.col)
 
 Base.IteratorSize(::PageIterator) = Base.SizeUnknown()
 
-#FIX: must ensure that this CacheIO doesn't do any extra read;
-# do from inside CacheIO so it's type stable.
-# will also need to get! the buffer earlier
-
 function Base.iterate(piter::PageIterator, idx::Integer=startindex(piter))
     idx ≥ endindex(piter) && return nothing
-    fio = CacheIO(piter.col.data.data, idx-1)
+    fio = if piter.col.data.fetch_by_column
+        CacheIO(piter.col.data.data, startindex(piter.col):endindex(piter.col), idx-1)
+    else
+        CacheIO(piter.col.data.data, idx-1)
+    end
     ph, δ = readthriftδ(fio, Meta.PageHeader)
     a = idx + δ
     b = a + pagelength(ph) - 1

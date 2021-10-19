@@ -159,6 +159,8 @@ end
 Base.hash(r::HashableUnitRange, x::UInt) = foldr(hash, (r.start, r.stop, hash(typeof(r))), init=x)
 
 Base.:(∈)(x, r::HashableUnitRange) = r.start ≤ x ≤ r.stop
+
+Base.:(==)(r1::HashableUnitRange, r2::AbstractUnitRange) = (first(r1) == first(r2)) && (last(r1) == last(r2))
 #===================================================================================================#
 
 
