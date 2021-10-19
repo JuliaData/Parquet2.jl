@@ -716,7 +716,7 @@ function columndata(v::CacheVector, mc::Meta.Column, elsize::Integer; read_opts:
                                          getcodecname(m.codec), dcmp, cmp
                                         )
 end
-columndata(::CacheVector, ::Nothing, ::Integer) = nothing
+columndata(::CacheVector, ::Nothing, ::Integer; kw...) = nothing
 
 function columnchildren(v::CacheVector, r::SchemaNode, n::SchemaNode,
                         coldict::AbstractDict, p::AbstractPath,
