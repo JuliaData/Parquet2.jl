@@ -9,7 +9,7 @@ using Parquet2: Fetcher, VectorFetcher
 using Parquet2: BitUnpackVector
 using Parquet2: nrowgroups
 
-using Parquet2: name, children, pages!, thriftget
+using Parquet2: name, children, pages!, thriftget, CatVector
 
 includet("genparquet.jl")
 
@@ -17,7 +17,11 @@ _fastparquet_test_dir() = "/home/expandingman/src/fastparquet/test-data/"
 
 _sparkparq() = joinpath(_fastparquet_test_dir(), "spark-date-empty-rg.parq")
 
-testset() = Dataset(joinpath(_fastparquet_test_dir(), "map-test.snappy.parquet"))
+function wtf()
+    v = CatVector(([1,2],[3,4]))
+    halve(enumerate(v.ranges))
+end
+
 
 #TODO: want to be able to read schema from first file and row groups from all in directory as in
 # spark-date-empty-rg example

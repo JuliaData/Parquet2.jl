@@ -238,3 +238,4 @@ load(rg::RowGroup, n::Union{Integer,AbstractString}) = load(rg[n])
 
 # this is makes columns that are just vectors compatible with the interface
 load(v::AbstractVector) = v
+

@@ -167,7 +167,7 @@ function load(ds::Dataset, n::Union{Integer,AbstractString})
     elseif nrowgroups(ds) == 1
         load(RowGroup(ds, 1), n)
     else
-        Vcat((load(rg, n) for rg ∈ rowgroups(ds))...)
+        CatVector(load(rg, n) for rg ∈ rowgroups(ds))
     end
 end
 
