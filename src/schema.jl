@@ -778,6 +778,10 @@ endindex(piter::PageIterator) = endindex(piter.col)
 
 Base.IteratorSize(::PageIterator) = Base.SizeUnknown()
 
+#FIX: must ensure that this CacheIO doesn't do any extra read;
+# do from inside CacheIO so it's type stable.
+# will also need to get! the buffer earlier
+
 function Base.iterate(piter::PageIterator, idx::Integer=startindex(piter))
     idx ≥ endindex(piter) && return nothing
     fio = CacheIO(piter.col.data.data, idx-1)
