@@ -78,6 +78,10 @@ Dataset(v::AbstractVector{UInt8}; kw...) = Dataset(FileManager(v); kw...)
 
 FileManager(ds::Dataset) = ds.file_manager
 
+# not sure this makes much sense as an API but it sure is convenient
+Base.get(ds::Dataset) = get(ds.file_manager)
+Base.get(ds::Dataset, k) = get(ds.file_manager, k)
+
 """
     dirname(ds::Dataset)
 
@@ -100,7 +104,8 @@ _min_parquet_size() = 2*length(MAGIC) + FOOTER_LENGTH
 
 function isparquet(v::CacheVector)
     isempty(v) && return false
-    v[1:length(MAGIC)] == MAGIC && length(v) ≥ _min_parquet_size()
+    # we only check magic bytes at end so as not to force extra reads
+    v[(end-length(MAGIC)+1):end] == MAGIC && length(v) ≥ _min_parquet_size()
 end
 
 function readmetalength(v::CacheVector)

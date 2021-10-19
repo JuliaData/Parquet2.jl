@@ -133,7 +133,7 @@ function save_all()
 end
 
 
-pyload(file::Symbol) = fastparquet.ParquetFile(testfilename(file)).to_pandas()
+pyload(file::Symbol; kw...) = fastparquet.ParquetFile(testfilename(file); kw...).to_pandas()
 
-testload(file::Symbol) = Parquet2.Dataset(testfilename(file))
+testload(file::Symbol; kw...) = Parquet2.Dataset(testfilename(file); kw...)
 
