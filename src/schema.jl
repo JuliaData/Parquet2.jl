@@ -836,7 +836,6 @@ Get the number of pages of the column.
 npages(col::Column) = length(pages(col))
 
 
-#TODO: a lot of this will probably need to change
 """
     PageLoader
 

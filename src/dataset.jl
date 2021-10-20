@@ -58,7 +58,7 @@ end
 
 function Dataset(fm::FileManager, opts::ReadOptions)
     v = get(fm)
-    isparquet(v) || error("invalid parquet Dataset $(mainpath(fm))")
+    checkparquet(v)
     m = readmeta(v)
     r = SchemaNode(m.schema; support_legacy=opts.support_legacy)
     ptree = PartitionNode(fm)
@@ -102,10 +102,16 @@ nbytes(ds::Dataset) = ds |> FileManager |> get |> length
 
 _min_parquet_size() = 2*length(MAGIC) + FOOTER_LENGTH
 
-function isparquet(v::CacheVector)
-    isempty(v) && return false
-    # we only check magic bytes at end so as not to force extra reads
-    v[(end-length(MAGIC)+1):end] == MAGIC && length(v) ≥ _min_parquet_size()
+function checkparquet(v::CacheVector)
+    isempty(v) && throw(ArgumentError("invalid parquet: provided buffer is empty"))
+    if length(v) < _min_parquet_size()
+        throw(ArgumentError("invalid parquet: buffer of length $(length(v)) is shorter than minimum "*
+                            "size $(_min_parquet_size())"))
+    end
+    mgc = v[(end-length(MAGIC)+1):end]
+    if mgc ≠ MAGIC
+        throw(ArgumentError("invalid parquet: final bytes are \"$(String(mgc))\", expect \"PAR1\""))
+    end
 end
 
 function readmetalength(v::CacheVector)

@@ -87,7 +87,13 @@ Create a Parquet2 file manager for root path `p`, using memory mapping for openi
 `use_mmap`.
 """
 function FileManager(p::AbstractPath, opts::ReadOptions=ReadOptions())
-    isdir(p) ? _FileManager_dir(p, opts) : _FileManager_file(p, opts)
+    if isdir(p)
+        _FileManager_dir(p, opts)
+    elseif isfile(p)
+        _FileManager_file(p, opts)
+    else
+        throw(ArgumentError("no file exists at \"$p\""))
+    end
 end
 FileManager(p::AbstractString, opts::ReadOptions=ReadOptions()) = FileManager(Path(p), opts)
 

@@ -213,7 +213,7 @@ Sets the default length of subsets pulled by a [`Fetcher`](@ref) object.  This s
 implementing new `Fetcher`s.
 """
 default_subset_length(f::Fetcher) = 100*1024^2  # ∼100 MB
-default_subset_length(f::VectorFetcher) = length(f)
+default_subset_length(f::VectorFetcher) = max(1, length(f))
 
 ncached(v::CacheVector) = length(v.cache)
 
