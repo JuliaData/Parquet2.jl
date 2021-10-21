@@ -1,4 +1,41 @@
 
+function _bitpack_select_bits(x, w::Integer, ω::Integer, b::Integer)
+    r = min(w - ω + 1, 8 - b + 1)
+    x = x >> (ω - 1)
+    u = UInt8(x & bitmask(UInt8, 1, r)) << (b - 1)
+    u, ω + r, b + r
+end
+
+"""
+    bitpack!(o::AbstractVector{UInt8}, a, v::AbstractVector, w::Integer)
+
+Pack the first `w` bits of each value of `v` into bytes in the vector `o` starting from index `a`.  If the values
+of `v` have any non-zero bits beyond the first `w` they will be truncated.
+
+**WARNING** the bytes of `o` to be written to *must* be initialized to zero or the result may be corrupt.
+"""
+function bitpack!(o::AbstractVector{UInt8}, a::Integer, v::AbstractVector, w::Integer)
+    b = 1  # a is current index in o, b is bit in index
+    for (i, x) ∈ enumerate(v)
+        ω = 1  # current bit of value
+        while ω ≤ w
+            u, ω, b = _bitpack_select_bits(x, w, ω, b)
+            # for now I'm going to be paranoid and bounds check here, that way if somebody lies
+            # about the bit width it doesn't destroy the entire universe
+            o[a] |= u
+            b > 8 && (a +=1; b = 1)
+        end
+    end
+    o
+end
+
+"""
+    bitpack(v::AbstractVector, w)
+
+Pack the first `w` bits of each value of `v` into the bytes of a new `Vector{UInt8}` buffer.
+"""
+bitpack(v::AbstractVector, w::Integer) = bitpack!(zeros(UInt8, cld(w*length(v), 8)), 1, v, w)
+
 """
     bitmask(𝒯, α, β)
     bitmask(𝒯, β)

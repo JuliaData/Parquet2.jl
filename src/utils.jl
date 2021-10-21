@@ -113,7 +113,7 @@ readthriftδ(v::AbstractVector{UInt8}, ::Type{𝒯}) where {𝒯} = readthriftδ
 
 If `vs` has more than one element, return a lazily concatenated array, otherwise, return the only element.
 """
-vcat_check_single(vs) = length(vs) == 1 ? first(vs) : CatVector(vs)
+vcat_check_single(vs) = length(vs) == 1 ? first(vs) : ChainedVector(vs)
 
 """
     concat_integer(v::AbstractVector)

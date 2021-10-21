@@ -12,6 +12,7 @@ using BitIntegers, Thrift, LRUCache, FillArrays, OrderedCollections, DecFP, JSON
 using Snappy, CodecZlib, CodecZstd
 
 using LazyArrays: BroadcastArray
+using SentinelArrays: ChainedVector
 
 using Transducers: R_, inner, halve
 
