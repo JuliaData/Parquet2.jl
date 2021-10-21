@@ -82,6 +82,7 @@ Base.@propagate_inbounds function Base.getindex(v::PooledVector{Union{𝒯,Missi
     @inbounds ismissing(v.refs[i]) ? missing : v.pool[v.refs[i]+1]
 end
 
+#FIX: dump this in favor of SentinelArrays.ChainVector!!
 
 """
     CatVector{𝒯} <: AbstractVector{𝒯}
