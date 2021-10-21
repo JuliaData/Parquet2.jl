@@ -28,7 +28,7 @@ mainpath(fm::FileManager) = fm.main_path
 
 CacheVector(fm::FileManager, p::AbstractPath) = CacheVector(Fetcher(p; use_mmap=fm.read_opts.use_mmap), fm.read_opts)
 
-function Base.get(fm::FileManager, p::AbstractPath) 
+function Base.get(fm::FileManager, p::AbstractPath)
     p = abspath(p) # I don't *think* this can ever result in remote calls...
     v = get(fm.aux, p, missing)
     ismissing(p) && throw(ArgumentError("path \"$p\" not known to Parquet2.FileManager"))
@@ -74,7 +74,7 @@ function _FileManager_dir(p::AbstractPath, opts::ReadOptions)
         end
         maybeparqfile(q)
     end |> collect |> sort!
-    isassigned(main) || (main[] = popfirst!(q))
+    isassigned(main) || (main[] = popfirst!(fs))
     v = CacheVector(Fetcher(main[]), opts)
     dct = Dict{typeof(p),Union{typeof(v),Nothing}}(q=>nothing for q ∈ fs)
     FileManager{typeof(p),fetchertype(v)}(main[], v, dct, opts)
