@@ -960,8 +960,6 @@ function _construct_column(nm::AbstractString, r::SchemaNode, coldict::AbstractD
             p = current_file
             v = get(fm, p)
         end
-        p = mainpath(fm)
-        v = get(fm)
     elseif p ∈ auxpaths(fm)
         v = get(fm, p)
     else

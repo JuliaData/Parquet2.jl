@@ -58,12 +58,15 @@ end
 
 function Dataset(fm::FileManager, opts::ReadOptions)
     v = get(fm)
-    checkparquet(v)
-    m = readmeta(v)
+    m = readmeta(v; check=true)
     r = SchemaNode(m.schema; support_legacy=opts.support_legacy)
     ptree = PartitionNode(fm)
+    rgs = if _should_load_initial(fm)
+        m.row_groups |> Map(rg -> RowGroup(fm, r, rg, ptree)) |> collect
+    else
+        Vector{RowGroup}()
+    end
     pnames = OrderedSet(columnnames(ptree))
-    rgs = m.row_groups |> Map(rg -> RowGroup(fm, r, rg, ptree)) |> collect
     nidx = (pnames, children(r) |> Map(name)) |> Cat() |> collect |> NameIndex
     Dataset{typeof(fm)}(fm, m, r, rgs, nidx, ptree, pnames, unpack_thrift_metadata(m), opts)
 end
@@ -78,9 +81,28 @@ Dataset(v::AbstractVector{UInt8}; kw...) = Dataset(FileManager(v); kw...)
 
 FileManager(ds::Dataset) = ds.file_manager
 
+filelist(ds::Dataset) = filelist(FileManager(ds))
+
 # not sure this makes much sense as an API but it sure is convenient
 Base.get(ds::Dataset) = get(ds.file_manager)
 Base.get(ds::Dataset, k) = get(ds.file_manager, k)
+
+#TODO: we probably need to somehow track which files are already loaded
+
+"""
+    append!(ds::Parquet2.Dataset, p; check=true)
+
+Append all row groups from the file `p` to the dataset row group metadata.  If `check`, will check if path is a valid
+parquet file first.  `p` must be a path that was discovered during the initial construction of the dataset.
+"""
+function Base.append!(ds::Dataset, p::AbstractPath=ds.file_manager.main_path; check::Bool=true)
+    v = get(ds.file_manager, p)
+    m = readmeta(v; check)
+    𝒻 = rg -> RowGroup(ds.file_manager, ds.schema, rg, ds.partition_tree; current_file=p)
+    append!(ds.row_groups, m.row_groups |> Map(𝒻) |> collect)
+    ds
+end
+Base.append!(ds::Dataset, p::AbstractString; kw...) = append!(ds, Path(p); kw...)
 
 """
     dirname(ds::Dataset)
@@ -118,9 +140,9 @@ function readmetalength(v::CacheVector)
     j = length(v) - length(MAGIC) - FOOTER_LENGTH + 1
     only(reinterpret(Int32, v[j:(j+3)]))
 end
-readmetalength(ds::Dataset) = readmetalength(ds.metadata_fetcher)
 
-function readmeta(v::CacheVector)
+function readmeta(v::CacheVector; check::Bool=true)
+    check && checkparquet(v)
     ℓ = readmetalength(v)
     a = length(v) - length(MAGIC) - FOOTER_LENGTH - ℓ
     m = readthrift(CacheIO(v, a), Meta.FileMetaData)

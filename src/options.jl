@@ -26,4 +26,5 @@ Base.@kwdef struct ReadOptions <: Options
     max_subsets::Integer = typemax(Int)
     fetch_by_column::Integer = false
     preload::Bool = false
+    load_initial::Union{Bool,Nothing} = nothing
 end

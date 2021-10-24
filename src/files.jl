@@ -16,7 +16,7 @@ a parquet file directory tree.  Is directory schema agnostic.
 struct FileManager{𝒫<:AbstractPath,ℱ<:Fetcher}
     main_path::𝒫  # this is guaranteed to be the path to main_fetcher
     main::CacheVector{ℱ}
-    aux::Dict{𝒫,Union{Nothing,CacheVector{ℱ}}}
+    aux::OrderedDict{𝒫,Union{Nothing,CacheVector{ℱ}}}
     read_opts::ReadOptions
 end
 
@@ -28,8 +28,24 @@ mainpath(fm::FileManager) = fm.main_path
 
 CacheVector(fm::FileManager, p::AbstractPath) = CacheVector(Fetcher(p; use_mmap=fm.read_opts.use_mmap), fm.read_opts)
 
+"""
+    _should_load_initial(fm)
+
+Decide whether it is appropriate to load initial row groups.  If the option is explicitly set, we obey it.
+
+Otherwise, we try to load row gropus iff there is a main metadata file.
+"""
+function _should_load_initial(fm::FileManager)
+    if fm.read_opts.load_initial isa Bool
+        fm.read_opts.load_initial
+    else
+        isempty(fm.aux) || basename(fm.main_path) == "_metadata"
+    end
+end
+
 function Base.get(fm::FileManager, p::AbstractPath)
     p = abspath(p) # I don't *think* this can ever result in remote calls...
+    p == fm.main_path && return fm.main
     v = get(fm.aux, p, missing)
     ismissing(p) && throw(ArgumentError("path \"$p\" not known to Parquet2.FileManager"))
     if isnothing(v)
@@ -41,6 +57,8 @@ end
 Base.get(fm::FileManager) = fm.main
 
 auxpaths(fm::FileManager) = keys(fm.aux)
+
+filelist(fm::FileManager) = [fm.main_path; collect(auxpaths(fm))]
 
 # handle closing in cases where file handles are opened
 function Base.close(fm::FileManager)
@@ -59,7 +77,7 @@ addpath!(fm::FileManager, p::AbstractPath) = addpath!(fm, p, CacheVector(fm, p))
 function _FileManager_file(p::AbstractPath, opts::ReadOptions)
     p = abspath(p)
     v = CacheVector(Fetcher(p; use_mmap=opts.use_mmap), opts)
-    FileManager{typeof(p),fetchertype(v)}(p, v, Dict(), opts)
+    FileManager{typeof(p),fetchertype(v)}(p, v, OrderedDict(), opts)
 end
 
 function _FileManager_dir(p::AbstractPath, opts::ReadOptions)
@@ -76,7 +94,7 @@ function _FileManager_dir(p::AbstractPath, opts::ReadOptions)
     end |> collect |> sort!
     isassigned(main) || (main[] = popfirst!(fs))
     v = CacheVector(Fetcher(main[]), opts)
-    dct = Dict{typeof(p),Union{typeof(v),Nothing}}(q=>nothing for q ∈ fs)
+    dct = OrderedDict{typeof(p),Union{typeof(v),Nothing}}(q=>nothing for q ∈ fs)
     FileManager{typeof(p),fetchertype(v)}(main[], v, dct, opts)
 end
 
@@ -110,7 +128,7 @@ function FileManager(v::Union{AbstractVector{UInt8},IO},
     p = Path()
     f = Fetcher(v)
     v = CacheVector(f, ReadOptions(;kw...))
-    dct = Dict{typeof(p),Union{Nothing,typeof(v)}}(Path(k)=>CacheVector(v, opts) for (k,v) ∈ dct)
+    dct = OrderedDict{typeof(p),Union{Nothing,typeof(v)}}(Path(k)=>CacheVector(v, opts) for (k,v) ∈ dct)
     FileManager(p, v, dct, ReadOptions(;kw...))
 end
 
