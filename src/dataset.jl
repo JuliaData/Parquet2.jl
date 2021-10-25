@@ -49,6 +49,7 @@ struct Dataset{ℱ<:FileManager} <: ParquetTable
     meta_orig::Meta.FileMetaData
     schema::SchemaNode
     row_groups::Vector{RowGroup}
+    row_group_index::Dict{AbstractPath,Set{Int}}
     name_index::NameIndex
     partition_tree::PartitionNode
     partition_column_names::OrderedSet{String}
@@ -61,14 +62,16 @@ function Dataset(fm::FileManager, opts::ReadOptions)
     m = readmeta(v; check=true)
     r = SchemaNode(m.schema; support_legacy=opts.support_legacy)
     ptree = PartitionNode(fm)
-    rgs = if _should_load_initial(fm)
-        m.row_groups |> Map(rg -> RowGroup(fm, r, rg, ptree)) |> collect
+    if _should_load_initial(fm)
+        rgs = m.row_groups |> Map(rg -> RowGroup(fm, r, rg, ptree)) |> collect
+        ridx = Dict{AbstractPath,Set{Int}}(fm.main_path=>Set(1:length(rgs)))
     else
-        Vector{RowGroup}()
+        rgs = Vector{RowGroup}()
+        ridx = Dict{AbstractPath,Set{Int}}()
     end
     pnames = OrderedSet(columnnames(ptree))
     nidx = (pnames, children(r) |> Map(name)) |> Cat() |> collect |> NameIndex
-    Dataset{typeof(fm)}(fm, m, r, rgs, nidx, ptree, pnames, unpack_thrift_metadata(m), opts)
+    Dataset{typeof(fm)}(fm, m, r, rgs, ridx, nidx, ptree, pnames, unpack_thrift_metadata(m), opts)
 end
 Dataset(fm::FileManager; kw...) = Dataset(fm, ReadOptions(;kw...))
 function Dataset(p::AbstractPath; kw...)
@@ -87,7 +90,18 @@ filelist(ds::Dataset) = filelist(FileManager(ds))
 Base.get(ds::Dataset) = get(ds.file_manager)
 Base.get(ds::Dataset, k) = get(ds.file_manager, k)
 
-#TODO: we probably need to somehow track which files are already loaded
+function _update_row_group_index!(ds::Dataset, p::AbstractPath, n::Integer)
+    n == 0 && return nothing
+    m = length(ds.row_groups)
+    s = get(ds.row_group_index, p, Set{Int}())
+    t = Set((m+1):(m+n))
+    if isempty(s)
+        ds.row_group_index[p] = t
+    else
+        union!(s, t)
+    end
+    nothing
+end
 
 """
     append!(ds::Parquet2.Dataset, p; check=true)
@@ -96,10 +110,13 @@ Append all row groups from the file `p` to the dataset row group metadata.  If `
 parquet file first.  `p` must be a path that was discovered during the initial construction of the dataset.
 """
 function Base.append!(ds::Dataset, p::AbstractPath=ds.file_manager.main_path; check::Bool=true)
+    p ∈ keys(ds.row_group_index) && throw(ArgumentError("row groups for \"$p\" already exist in dataset"))
     v = get(ds.file_manager, p)
     m = readmeta(v; check)
     𝒻 = rg -> RowGroup(ds.file_manager, ds.schema, rg, ds.partition_tree; current_file=p)
-    append!(ds.row_groups, m.row_groups |> Map(𝒻) |> collect)
+    rgs = m.row_groups |> Map(𝒻) |> collect
+    _update_row_group_index!(ds, p, length(rgs))
+    append!(ds.row_groups, rgs)
     ds
 end
 Base.append!(ds::Dataset, p::AbstractString; kw...) = append!(ds, Path(p); kw...)
