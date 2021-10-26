@@ -969,7 +969,8 @@ function _construct_column(nm::AbstractString, r::SchemaNode, coldict::AbstractD
     Column(v, r, coldict, p, [nm], nvals; read_opts)
 end
 
-# determine if the row group is part of a hive partition schema
+#WARN: this will need to change so that if `file_path` is empty but we are in a
+#nested file we still respect that
 function _hive_partition_cols(fm::FileManager, ptree::PartitionNode, cols, nrows)
     if isempty(children(ptree)) || !foldl(==, cols |> Map(c -> c.file_path))
         return OrderedDict{String,Fill{String,1}}()
