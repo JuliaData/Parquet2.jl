@@ -14,13 +14,14 @@ Data structure containing references to `CacheVector` objects providing an inter
 a parquet file directory tree.  Is directory schema agnostic.
 """
 struct FileManager{𝒫<:AbstractPath,ℱ<:Fetcher}
+    directory::𝒫
     main_path::𝒫  # this is guaranteed to be the path to main_fetcher
     main::CacheVector{ℱ}
     aux::OrderedDict{𝒫,Union{Nothing,CacheVector{ℱ}}}
     read_opts::ReadOptions
 end
 
-Base.dirname(fm::FileManager) = dirname(fm.main_path)
+Base.dirname(fm::FileManager) = fm.directory
 
 Base.joinpath(fm::FileManager, a...) = joinpath(dirname(fm), a...)
 
@@ -77,7 +78,7 @@ addpath!(fm::FileManager, p::AbstractPath) = addpath!(fm, p, CacheVector(fm, p))
 function _FileManager_file(p::AbstractPath, opts::ReadOptions)
     p = abspath(p)
     v = CacheVector(Fetcher(p; use_mmap=opts.use_mmap), opts)
-    FileManager{typeof(p),fetchertype(v)}(p, v, OrderedDict(), opts)
+    FileManager{typeof(p),fetchertype(v)}(Path(), p, v, OrderedDict(), opts)
 end
 
 function _FileManager_dir(p::AbstractPath, opts::ReadOptions)
@@ -92,10 +93,11 @@ function _FileManager_dir(p::AbstractPath, opts::ReadOptions)
         end
         maybeparqfile(q)
     end |> collect |> sort!
+    isempty(fs) && throw(ArgumentError("no parquet data found in directory \"$p\""))
     isassigned(main) || (main[] = popfirst!(fs))
     v = CacheVector(Fetcher(main[]), opts)
     dct = OrderedDict{typeof(p),Union{typeof(v),Nothing}}(q=>nothing for q ∈ fs)
-    FileManager{typeof(p),fetchertype(v)}(main[], v, dct, opts)
+    FileManager{typeof(p),fetchertype(v)}(p, main[], v, dct, opts)
 end
 
 """
@@ -129,7 +131,7 @@ function FileManager(v::Union{AbstractVector{UInt8},IO},
     f = Fetcher(v)
     v = CacheVector(f, ReadOptions(;kw...))
     dct = OrderedDict{typeof(p),Union{Nothing,typeof(v)}}(Path(k)=>CacheVector(v, opts) for (k,v) ∈ dct)
-    FileManager(p, v, dct, ReadOptions(;kw...))
+    FileManager(Path(), p, v, dct, ReadOptions(;kw...))
 end
 
 

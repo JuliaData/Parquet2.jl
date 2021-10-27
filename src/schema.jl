@@ -969,13 +969,15 @@ function _construct_column(nm::AbstractString, r::SchemaNode, coldict::AbstractD
     Column(v, r, coldict, p, [nm], nvals; read_opts)
 end
 
-#WARN: this will need to change so that if `file_path` is empty but we are in a
-#nested file we still respect that
-function _hive_partition_cols(fm::FileManager, ptree::PartitionNode, cols, nrows)
+function _hive_partition_cols(fm::FileManager, ptree::PartitionNode, cols, nrows, current_file::AbstractPath)
     if isempty(children(ptree)) || !foldl(==, cols |> Map(c -> c.file_path))
         return OrderedDict{String,Fill{String,1}}()
     end
-    p = joinpath(dirname(fm), first(cols).file_path)
+    p = if isempty(current_file)
+        joinpath(dirname(fm), first(cols).file_path)
+    else
+        current_file
+    end
     columns(ptree, p, nrows)
 end
 
@@ -989,7 +991,7 @@ function RowGroup(fm::FileManager, r::SchemaNode, rg::Meta.RowGroup,
     cols = children(r) |> Map(name) |> Map() do nm
         _construct_column(nm, r, coldict, fm, nvals, current_file; read_opts=fm.read_opts)
     end |> collect
-    pcols = _hive_partition_cols(fm, ptree, cols, rg.num_rows)
+    pcols = _hive_partition_cols(fm, ptree, cols, rg.num_rows, current_file)
     nidx = (keys(pcols), cols |> Map(name)) |> Cat() |> collect |> NameIndex
     RowGroup{typeof(fm)}(fm, r, cols, rg.total_byte_size, rg.num_rows,
                          idx,

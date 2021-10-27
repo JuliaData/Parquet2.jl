@@ -88,6 +88,15 @@ end
         @test tbl.data2 ≐ [1:11; missing]
     end
 
+    @testset "simple_spark" begin
+        ds = testload(:simple_spark)
+        append!.((ds,), Parquet2.filelist(ds))
+        tbl = Tables.Columns(ds)
+        @test tbl.A == ["test1", "test2"]
+        @test tbl.id == [1, 2]
+        @test tbl.Date == [Date(2020,1,1), Date(2020,1,2)]
+    end
+
     @testset "read_modes" begin
         tbl = random_test_table()
         @testset "from_vector" begin
