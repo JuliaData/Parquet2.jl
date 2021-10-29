@@ -120,6 +120,9 @@ function Base.append!(ds::Dataset, p::AbstractPath=ds.file_manager.main_path; ch
     ds
 end
 Base.append!(ds::Dataset, p::AbstractString; kw...) = append!(ds, Path(p); kw...)
+function Base.append!(ds::Dataset, sp::Pair{<:AbstractString,<:AbstractString})
+    foreach(f -> append!(ds, f), filelist(ds) |> Filter(s -> occursin(directorystring(sp), string(s))))
+end
 
 """
     dirname(ds::Dataset)

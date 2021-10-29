@@ -188,3 +188,4 @@ PartitionNode() = PartitionNode(true, Path(), "", "", PartitionNode{typeof(Path(
 
 PartitionNode(fm::FileManager) = PartitionNode(dirname(fm), keys(fm.aux); is_root=true)
 
+directorystring(s::Pair{<:AbstractString,<:AbstractString}) = join((s[1], s[2]), "=")
