@@ -63,6 +63,14 @@ end
 unpack_thrift_metadata(::Nothing) = Dict{String,Any}()
 
 """
+    pack_thrift_metadata(dict)
+
+Pack the dictionary `dict` into a form which can be serialized as Thrift key-value metadata.  All values are
+converted to strings using `JSON3.write`.
+"""
+pack_thrift_metadata(d::AbstractDict) = [Meta.KeyValue(p) for p ∈ d]
+
+"""
     convertnothing(𝒯, x)
 
 Converts to `𝒯`, unless `nothing`, in which case return `nothing`.  Useful for some thrift output.
