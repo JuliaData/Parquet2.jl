@@ -1,4 +1,12 @@
 
+# a reverse lookup, we can get this by looking at Metadata.thrift
+const THRIFT_BASE_TYPES = Dict(Bool=>0, Int32=>1, Int64=>2, #Int96=>3,
+                               Float32=>4, Float64=>5, Vector{UInt8}=>7,
+                               (SVector{N,UInt8} where {N})=>8,
+                              )
+
+_thrift_repetition_type(hasnulls::Bool) = hasnulls ? 1 : 0
+
 function Meta.KeyValue(p::Pair)
     o = Meta.KeyValue(;key=p[1])
     (isnothing(p) || ismissing(p)) || (o.value = p[2])
@@ -18,3 +26,100 @@ function Metadata.FileMetaData(sch::AbstractVector{<:Meta.SchemaElement}, nrows:
     end
     m
 end
+
+Meta.IntType(::Type{𝒯}) where {𝒯<:Signed} = Meta.IntType(bitWidth=sizeof(𝒯), isSigned=true)
+Meta.IntType(::Type{𝒯}) where {𝒯<:Unsigned} = Meta.IntType(bitWidth=sizeof(𝒯), isSigned=false)
+
+# this method is very convenient for simplifying the below
+function Meta.SchemaElement(name::AbstractString, ::Type{ℬ}, hasnulls::Bool=false; kw...) where {ℬ}
+    Meta.SchemaElement(;name, _type=THRIFT_BASE_TYPES[ℬ], repetition_type=_thrift_repetition_type(hasnulls), kw...)
+end
+
+function Meta.SchemaElement(name::AbstractString, t::ParqBool, hasnulls::Bool=false)
+    Meta.SchemaElement(name, Bool, hasnulls; type_length=1)
+end
+function Meta.SchemaElement(name::AbstractString, t::ParqUInt8, hasnulls::Bool=false)
+    Meta.SchemaElement(name, Int32, hasnulls; type_length=8, logicalType=Meta.IntType(UInt8))
+end
+function Meta.SchemaElement(name::AbstractString, t::ParqUInt16, hasnulls::Bool=false)
+    Meta.SchemaElement(name, Int32, hasnulls; type_length=16, logicalType=Meta.IntType(UInt16))
+end
+function Meta.SchemaElement(name::AbstractString, t::ParqUInt32, hasnulls::Bool=false)
+    Meta.SchemaElement(name, Int32, hasnulls; type_length=32, logicalType=Meta.IntType(UInt32))
+end
+function Meta.SchemaElement(name::AbstractString, t::ParqUInt64, hasnulls::Bool=false)
+    Meta.SchemaElement(name, Int64, hasnulls; type_length=64, logicalType=Meta.IntType(UInt64))
+end
+function Meta.SchemaElement(name::AbstractString, t::ParqInt8, hasnulls::Bool=false)
+    Meta.SchemaElement(name, Int32, hasnulls; type_length=8, logicalType=Meta.IntType(Int8))
+end
+function Meta.SchemaElement(name::AbstractString, t::ParqInt16, hasnulls::Bool=false)
+    Meta.SchemaElement(name, Int32, hasnulls; type_length=16, logicalType=Meta.IntType(Int16))
+end
+function Meta.SchemaElement(name::AbstractString, t::ParqInt32, hasnulls::Bool=false)
+    Meta.SchemaElement(name, Int32, hasnulls; type_length=32, logicalType=Meta.IntType(Int32))
+end
+function Meta.SchemaElement(name::AbstractString, t::ParqInt64, hasnulls::Bool=false)
+    Meta.SchemaElement(name, Int64, hasnulls; type_length=64, logicalType=Meta.IntType(Int64))
+end
+function Meta.SchemaElement(name::AbstractString, t::ParqFloat32, hasnulls::Bool=false)
+    Meta.SchemaElement(name, Float32, hasnulls; type_length=32)
+end
+function Meta.SchemaElement(name::AbstractString, t::ParqFloat64, hasnulls::Bool=false)
+    Meta.SchemaElement(name, Float64, hasnulls; type_length=64)
+end
+function Meta.SchemaElement(name::AbstractString, t::ParqByteArray, hasnulls::Bool=false)
+    Meta.SchemaElement(name, Vector{UInt8}, hasnulls)
+end
+function Meta.SchemaElement(name::AbstractString, t::ParqFixedByteArray{N}, hasnulls::Bool=false) where {N}
+    Meta.SchemaElement(name, (SVector{M,UInt8} where {M}), hasnulls; type_length=N)
+end
+
+function Meta.SchemaElement(name::AbstractString, t::ParqDecimal, hasnulls::Bool=false)
+    bt = if t.precision ≤ 9
+        Int32
+    elseif t.precision ≤ 18
+        Int64
+    else
+        throw(ArgumentError("maximum decimal precision currently supported is 18"))
+    end
+    Meta.SchemaElement(name, bt, hasnulls; type_length=sizeof(bt),
+                       logicalType=Meta.DecimalType(scale=-t.scale, precision=t.precision))
+end
+
+function Meta.SchemaElement(name::AbstractString, t::ParqString, hasnulls::Bool=false)
+    Meta.SchemaElement(name, Vector{UInt8}, hasnulls; logicalType=Meta.StringType())
+end
+
+function Meta.SchemaElement(name::AbstractString, t::ParqDate, hasnulls::Bool=false)
+    Meta.SchemaElement(name, Int32, hasnulls; logicalType=Meta.DateType())
+end
+
+function Meta.SchemaElement(name::AbstractString, t::ParqTime, hasnulls::Bool=false)
+    # we follow Julia's Time type and only ever use nanoseconds
+    Meta.SchemaElement(name, Int64, hasnulls;
+                       logicalType=Meta.TimeType(isAdjustedToUTC=false, unit=Meta.NaonSeconds()))
+end
+
+function Meta.SchemaElement(name::AbstractString, t::ParqDateTime, hasnulls::Bool=false)
+    # we follow Julia's DateTime type and only ever use milliseconds
+    Meta.SchemaElement(name, Int64, hasnulls;
+                       logicalType=Meta.TimestampType(isAdjustedToUTC=false, unit=Meta.MilliSeconds()))
+end
+
+function Meta.SchemaElement(name::AbstractString, t::ParqJSON, hasnulls::Bool=false)
+    Meta.SchemaElement(name, Vector{UInt8}, hasnulls; logicalType=Meta.JsonType())
+end
+
+function Meta.SchemaElement(name::AbstractString, t::ParqBSON, hasnulls::Bool=false)
+    Meta.SchemaElement(name, Vector{UInt8}, hasnulls; logicalType=Meta.BsonType())
+end
+
+function Meta.SchemaElement(name::AbstractString, t::ParqUUID, hasnulls::Bool=false)
+    Meta.SchemaElement(name, (SVector{N,UInt8} where {N}), hasnulls; type_length=16, logicalType=Meta.UUIDType())
+end
+
+function Meta.SchemaElement(name::AbstractString, t::ParqMissing, hasnulls::Bool=false)
+    Meta.SchemaElement(name, Int32, hasnulls; logicalType=Meta.NullType())
+end
+
