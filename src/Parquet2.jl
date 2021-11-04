@@ -25,6 +25,8 @@ using Infiltrator
 const MAGIC = b"PAR1"
 const FOOTER_LENGTH = 4
 
+const ALIGNMENT = 8  # not required by spec
+
 
 include("Metadata/Metadata.jl")
 import .Metadata; const Meta = Metadata

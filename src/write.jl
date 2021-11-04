@@ -123,3 +123,10 @@ function Meta.SchemaElement(name::AbstractString, t::ParqMissing, hasnulls::Bool
     Meta.SchemaElement(name, Int32, hasnulls; logicalType=Meta.NullType())
 end
 
+#TODO: in the below I'm starting to figure out serialization but it's still just a random mess
+# and not to be taken seriously
+
+function writepage_plain(io::IO, v; compression=Val{:uncompressed})
+    v′ = compress(compression, skipmissing(v))
+    h = Meta.PageHeader(eltype(v), sizeof(v), sizeof(v′), Meta.DataPageHeaderV2())
+end

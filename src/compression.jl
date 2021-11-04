@@ -38,3 +38,11 @@ getdecompressor(::Type{Val{:gzip}}) = v -> transcode(GzipDecompressor, Vector(v)
 
 getcompressor(::Type{Val{:zstd}}) = v -> transcode(ZstdCompressor, Vector(v))
 getdecompressor(::Type{Val{:zstd}}) = v -> transcode(ZstdDecompressor, Vector(v))
+
+function compress(::Type{𝒱}, v) where {𝒱}
+    io = IOBuffer()
+    writepadded(io, v)
+    getcompressor(𝒱)(take!(io))
+end
+
+compress(s::Symbol, v) = compress(Val{s}, v)

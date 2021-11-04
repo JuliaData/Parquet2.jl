@@ -1,4 +1,20 @@
 
+n_padding_bytes(n::Integer) = ALIGNMENT*cld(n, ALIGNMENT) - n
+
+"""
+    writepadded(io, x)
+
+Like `write(io, x)` but fills with 0-padding up to 8-byte alignment.
+"""
+function writepadded(io::IO, x)
+    n = write(io, x)
+    # note doing this instead of seek is deliberate to support all IO types
+    for i ∈ 1:n_padding_bytes(n)
+        n += write(io, 0x00)
+    end
+    n
+end
+
 """
     fixedpos(𝒻, io)
 
