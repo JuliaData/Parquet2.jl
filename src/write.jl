@@ -126,6 +126,60 @@ end
 #TODO: in the below I'm starting to figure out serialization but it's still just a random mess
 # and not to be taken seriously
 
+function thrift_type_code(t::ParquetBitsType)
+    Int32(if t isa ParqBool
+        0
+    elseif t isa ParqInt32
+        1
+    elseif t isa ParqInt64
+        2
+    elseif t isa ParqInt96
+        3
+    elseif t isa ParqFloat32
+        4
+    elseif t isa ParqFloat64
+        5
+    elseif t isa ParqByteArray
+        6
+    elseif t isa ParqFixedByteArray
+        7
+    else
+        throw(ArgumentError("$t is not a valid parquet bits type"))
+    end)
+end
+
+function Meta.Statistics(s::ColumnStatistics)
+    o = Meta.Statistics()
+    for (a, b) ∈ [(:min, :min), (:max, :max), (:null_count, :n_null), (:distinct_count, :n_distinct)]
+        v = getproperty(s, b)
+        isnothing(v) && continue
+        setproperty!(o, a, v)
+    end
+    o
+end
+
+function Meta.ColumnMetaData(c::Column)
+    stats = has_any_statistics(c.statistics) ? nothing : Meta.Statistics(c.statistics)
+    o = Meta.ColumnMetaData(;
+                        _type=thrift_type_code(parqbasetype(c)),
+                        encodings=[],  # not implemented
+                        path_in_schema=c.schema_path,
+                        codec=thrift_codec_code(c.data.compression_codec),
+                        num_values=c.n,
+                        total_uncompressed_size=c.data.ℓ,
+                        total_compressed_size=c.data.compressed_ℓ,
+                        key_value_metadata=pack_thrift_metadata(metadata(c)),
+                        data_page_offset=c.data.data_page_offset,
+                        statistics=stats,
+                       )
+    for (a, b) ∈ [(:data_page_offset, :data_page_offset), (:index_page_offset, :index_page_offset)]
+        v = getproperty(c.data, b)
+        isnothing(v) && continue
+        setproperty!(o, a, v)
+    end
+    o
+end
+
 function writepage_plain(io::IO, v; compression=Val{:uncompressed})
     v′ = compress(compression, skipmissing(v))
     h = Meta.PageHeader(eltype(v), sizeof(v), sizeof(v′), Meta.DataPageHeaderV2())
