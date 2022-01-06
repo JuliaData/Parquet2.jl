@@ -161,23 +161,68 @@ end
 function Meta.ColumnMetaData(c::Column)
     stats = has_any_statistics(c.statistics) ? nothing : Meta.Statistics(c.statistics)
     o = Meta.ColumnMetaData(;
-                        _type=thrift_type_code(parqbasetype(c)),
-                        encodings=[],  # not implemented
-                        path_in_schema=c.schema_path,
-                        codec=thrift_codec_code(c.data.compression_codec),
-                        num_values=c.n,
-                        total_uncompressed_size=c.data.ℓ,
-                        total_compressed_size=c.data.compressed_ℓ,
-                        key_value_metadata=pack_thrift_metadata(metadata(c)),
-                        data_page_offset=c.data.data_page_offset,
-                        statistics=stats,
-                       )
+                            _type=thrift_type_code(parqbasetype(c)),
+                            encodings=[],  # not implemented
+                            path_in_schema=c.schema_path,
+                            codec=thrift_codec_code(c.data.compression_codec),
+                            num_values=c.n,
+                            total_uncompressed_size=c.data.ℓ,
+                            total_compressed_size=c.data.compressed_ℓ,
+                            key_value_metadata=pack_thrift_metadata(metadata(c)),
+                            data_page_offset=c.data.data_page_offset,
+                            statistics=stats,
+                           )
     for (a, b) ∈ [(:data_page_offset, :data_page_offset), (:index_page_offset, :index_page_offset)]
         v = getproperty(c.data, b)
         isnothing(v) && continue
         setproperty!(o, a, v)
     end
     o
+end
+
+# for now we will just make things that can't be inferred kwargs
+
+function Meta.Column(c::Column;
+                     file_offset::Integer,
+                    )
+    o = Meta.Column(;
+                    file_path=string(c.file_path),
+                    file_offset,
+                    meta_data=Meta.ColumnMetaData(c),
+                   )
+end
+
+function Meta.RowGroup(rg::RowGroup;
+                       column_file_offsets::AbstractVector{<:Integer},
+                      )
+    cols = zip(column_file_offsets, rg.columns) |> Map(δc -> Meta.Column(δc[2]; file_offset=δc[1])) |> collect
+    o = Meta.RowGroup(;
+                      columns=cols,
+                      total_byte_size=rg.ℓ,
+                      num_rows=rg.nrows,
+                     )
+
+    for (a, b) ∈ [(:total_compressed_size, :compressed_ℓ)]
+        v = getproperty(rg, b)
+        isnothing(v) && continue
+        setproperty!(o, a, v)
+    end
+
+    # check for start index, convert to 0-based indexing
+    v = rg.startindex
+    isnothing(v) || (o.file_offset = v - 1)
+
+    o
+end
+
+_created_by_string() = "Parquet2.jl"
+
+function Meta.FileMetaData(sch::AbstractVector{Meta.SchemaElement}, rgs::AbstractVector{Meta.RowGroup}, nrows::Integer;
+                           metadata::AbstractDict=Dict())
+    o = Meta.FileMetaData(;version=1, schema=sch, num_rows=nrows, row_groups=rgs,
+                          key_value_metadata=pack_thrift_metadata(metadata),
+                          created_by=_created_by_string(),
+                         )
 end
 
 function writepage_plain(io::IO, v; compression=Val{:uncompressed})
