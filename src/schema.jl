@@ -184,6 +184,80 @@ juliatype(::ParqList) = Vector
 struct ParqMap <: ParquetLogicalType end
 juliatype(::ParqMap) = Dict
 
+"""
+    parqtype(t::Type; kw...)
+
+Return the parquet type object corresponding to the provided Julia type.
+
+The following keyword arguments should be provided for context only where appropriate
+- `decimal_scale=0`: base 10 scale of a decimal number
+- `decimal_precision=3`: precision of a decimal number.
+- `bson=false`: whether serialization of dictionaries should prefer BSON to JSON.
+
+Only one method with the signature `::Type` is defined so to avoid excessive run-time dispatch.
+"""
+function parqtype(t::Type;
+                  decimal_scale::Integer=0, decimal_precision::Integer=3,
+                  bson::Bool=false,
+                 )
+    t = nonmissingtype(t)
+    if t <: Bool
+        ParqBool()
+    elseif t <: Unsigned
+        if t <: UInt8
+            ParqUInt8()
+        elseif t <: UInt16
+            ParqUInt16()
+        elseif t <: UInt32
+            ParqUInt32()
+        elseif t <: UInt64
+            ParqUInt64()
+        end
+    elseif t <: Signed
+        if t <: Int8
+            ParqInt8()
+        elseif t <: Int16
+            ParqInt16()
+        elseif t <: Int32
+            ParqInt32()
+        elseif t <: Int64
+            ParqInt64()
+        elseif t <: Int96
+            ParqInt96()
+        end
+    elseif t <: DecFP.DecimalFloatingPoint
+        ParqDecimal(decimal_scale, decimal_precision)
+    elseif t <: Real
+        if t <: Float32
+            ParqFloat32()
+        elseif t <: Float64
+            ParqFloat64()
+        end
+    elseif t <: StaticVector{N,UInt8} where {N}
+        ParqFixedByteArray{length(t)}()
+    elseif t <: AbstractVector{UInt8}
+        ParqByteArray()
+    elseif t <: AbstractString
+        ParqString()
+    elseif t <: Time
+        ParqTime(-9)
+    elseif t <: Date
+        ParqDate()
+    elseif t <: Dates.AbstractDateTime
+        ParqDateTime(-3)
+    elseif t <: AbstractDict{<:AbstractString} && bson
+        ParqBSON()
+    elseif t <: AbstractDict{<:AbstractString}
+        ParqJSON()
+    elseif t <: UUID
+        ParqUUID()
+    elseif t <: Missing
+        ParqMissing()
+    else
+        throw(ArgumentError("type $t does not have a corresponding parquet type"))
+    end
+end
+
 # seriously, WTF
 function _thrift_extract_from_union(u)
     for ϕ ∈ propertynames(u)

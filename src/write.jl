@@ -30,6 +30,44 @@ end
 Meta.IntType(::Type{𝒯}) where {𝒯<:Signed} = Meta.IntType(bitWidth=sizeof(𝒯), isSigned=true)
 Meta.IntType(::Type{𝒯}) where {𝒯<:Unsigned} = Meta.IntType(bitWidth=sizeof(𝒯), isSigned=false)
 
+function Meta.LogicalType(t)
+    n = if t isa Meta.StringType
+        :STRING
+    elseif t isa Meta.MapType
+        :MAP
+    elseif t isa Meta.ListType
+        :LIST
+    elseif t isa Meta.EnumType
+        :ENUM
+    elseif t isa Meta.DecimalType
+        :DECIMAL
+    elseif t isa Meta.DateType
+        :DATE
+    elseif t isa Meta.TimeType
+        :TIME
+    elseif t isa Meta.TimestampType
+        :TIMESTAMP
+    elseif t isa Meta.IntType
+        :INTEGER
+    elseif t isa Meta.NullType
+        :UNKNOWN
+    elseif t isa Meta.JsonType
+        :JSON
+    elseif t isa Meta.BsonType
+        :BSON
+    elseif t isa Meta.UUIDType
+        :UUID
+    else
+        throw(ArgumentError("invalid parquet logical type $t"))
+    end
+    Meta.LogicalType(;n=>t)
+end
+
+# just can't be bothered to enumerate all types again
+convert(::Type{Meta.LogicalType}, x) = Meta.LogicalType(x)
+
+thrift_root_schema_element(m::Integer) = Meta.SchemaElement(;name="schema", num_children=m)
+
 # this method is very convenient for simplifying the below
 function Meta.SchemaElement(name::AbstractString, ::Type{ℬ}, hasnulls::Bool=false; kw...) where {ℬ}
     Meta.SchemaElement(;name, _type=THRIFT_BASE_TYPES[ℬ], repetition_type=_thrift_repetition_type(hasnulls), kw...)
@@ -97,14 +135,16 @@ end
 
 function Meta.SchemaElement(name::AbstractString, t::ParqTime, hasnulls::Bool=false)
     # we follow Julia's Time type and only ever use nanoseconds
+    u = Meta.TimeUnit(NANOS=Meta.NaonSeconds())
     Meta.SchemaElement(name, Int64, hasnulls;
-                       logicalType=Meta.TimeType(isAdjustedToUTC=false, unit=Meta.NaonSeconds()))
+                       logicalType=Meta.TimeType(isAdjustedToUTC=false, unit=u))
 end
 
 function Meta.SchemaElement(name::AbstractString, t::ParqDateTime, hasnulls::Bool=false)
     # we follow Julia's DateTime type and only ever use milliseconds
+    u = Meta.TimeUnit(MILLIS=Meta.MilliSeconds())
     Meta.SchemaElement(name, Int64, hasnulls;
-                       logicalType=Meta.TimestampType(isAdjustedToUTC=false, unit=Meta.MilliSeconds()))
+                       logicalType=Meta.TimestampType(isAdjustedToUTC=false, unit=u))
 end
 
 function Meta.SchemaElement(name::AbstractString, t::ParqJSON, hasnulls::Bool=false)
@@ -214,6 +254,20 @@ function Meta.RowGroup(rg::RowGroup;
 
     o
 end
+
+"""
+    thrift_schema(𝒻, sch::Tables.Schema)
+"""
+function thrift_schema(𝒻, sch::Tables.Schema)
+    m = length(sch.types)
+    o = Vector{Meta.SchemaElement}(undef, m+1)
+    o[1] = thrift_root_schema_element(m)
+    zip(sch.names, sch.types) |> Enumerate() |> Map() do (i, (n, t))
+        hasnulls = t >: Missing
+        o[i] = Meta.SchemaElement(string(n), 𝒻(t), hasnulls)
+    end |> foldxl(right)
+end
+thrift_schema(sch::Tables.Schema) = thrift_schema(parqtype, sch)
 
 _created_by_string() = "Parquet2.jl"
 
