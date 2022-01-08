@@ -5,6 +5,9 @@ const THRIFT_BASE_TYPES = Dict(Bool=>0, Int32=>1, Int64=>2, #Int96=>3,
                                (SVector{N,UInt8} where {N})=>8,
                               )
 
+thrift_base_type(t::Type) = THRIFT_BASE_TYPES[t]
+thrift_base_type(::Type{<:SVector{N,𝒯}}) where {N,𝒯} = THRIFT_BASE_TYPES[SVector{N,UInt8} where {N}]
+
 _thrift_repetition_type(hasnulls::Bool) = hasnulls ? 1 : 0
 
 function Meta.KeyValue(p::Pair)
@@ -68,99 +71,128 @@ convert(::Type{Meta.LogicalType}, x) = Meta.LogicalType(x)
 
 thrift_root_schema_element(m::Integer) = Meta.SchemaElement(;name="schema", num_children=m)
 
+"""
+    encodedtype(t::ParquetType)
+
+Return the bits type in which types in the parquet format of type `t` are encoded.  This returns a Julia type,
+not the parquet format type.
+"""
+encodedtype(t::ParquetBitsType) = juliatype(t)
+function encodedtype(t::ParquetLogicalType)
+    if t isa ParqDecimal
+        if t.precision ≤ 9
+            Int32
+        elseif t.precision ≤ 18
+            Int64
+        else
+            throw(ArgumentError("maximum decimal precision currently supported is 18"))
+        end
+    elseif t isa ParqString
+        Vector{UInt8}
+    elseif t isa ParqEnum
+        Int32
+    elseif t isa ParqDate
+        Int32
+    elseif t isa ParqTime
+        Int64
+    elseif t isa ParqDateTime
+        Int64
+    elseif (t isa ParqJSON) || (t isa ParqBSON)
+        Vector{UInt8}
+    elseif t isa ParqUUID
+        SVector{16,UInt8}
+    else
+        throw(ArgumentError("parquet type $t does not have a known encoded and may not be implemented"))
+    end
+end
+
 # this method is very convenient for simplifying the below
-function Meta.SchemaElement(name::AbstractString, ::Type{ℬ}, hasnulls::Bool=false; kw...) where {ℬ}
-    Meta.SchemaElement(;name, _type=THRIFT_BASE_TYPES[ℬ], repetition_type=_thrift_repetition_type(hasnulls), kw...)
+function Meta.SchemaElement(name::AbstractString, t::ParquetType, hasnulls::Bool=false; kw...) where {ℬ}
+    Meta.SchemaElement(;name, _type=thrift_base_type(encodedtype(t)),
+                       repetition_type=_thrift_repetition_type(hasnulls), kw...)
 end
 
 function Meta.SchemaElement(name::AbstractString, t::ParqBool, hasnulls::Bool=false)
-    Meta.SchemaElement(name, Bool, hasnulls; type_length=1)
+    Meta.SchemaElement(name, t, hasnulls; type_length=1)
 end
 function Meta.SchemaElement(name::AbstractString, t::ParqUInt8, hasnulls::Bool=false)
-    Meta.SchemaElement(name, Int32, hasnulls; type_length=8, logicalType=Meta.IntType(UInt8))
+    Meta.SchemaElement(name, t, hasnulls; type_length=8, logicalType=Meta.IntType(UInt8))
 end
 function Meta.SchemaElement(name::AbstractString, t::ParqUInt16, hasnulls::Bool=false)
-    Meta.SchemaElement(name, Int32, hasnulls; type_length=16, logicalType=Meta.IntType(UInt16))
+    Meta.SchemaElement(name, t, hasnulls; type_length=16, logicalType=Meta.IntType(UInt16))
 end
 function Meta.SchemaElement(name::AbstractString, t::ParqUInt32, hasnulls::Bool=false)
-    Meta.SchemaElement(name, Int32, hasnulls; type_length=32, logicalType=Meta.IntType(UInt32))
+    Meta.SchemaElement(name, t, hasnulls; type_length=32, logicalType=Meta.IntType(UInt32))
 end
 function Meta.SchemaElement(name::AbstractString, t::ParqUInt64, hasnulls::Bool=false)
-    Meta.SchemaElement(name, Int64, hasnulls; type_length=64, logicalType=Meta.IntType(UInt64))
+    Meta.SchemaElement(name, t, hasnulls; type_length=64, logicalType=Meta.IntType(UInt64))
 end
 function Meta.SchemaElement(name::AbstractString, t::ParqInt8, hasnulls::Bool=false)
-    Meta.SchemaElement(name, Int32, hasnulls; type_length=8, logicalType=Meta.IntType(Int8))
+    Meta.SchemaElement(name, t, hasnulls; type_length=8, logicalType=Meta.IntType(Int8))
 end
 function Meta.SchemaElement(name::AbstractString, t::ParqInt16, hasnulls::Bool=false)
-    Meta.SchemaElement(name, Int32, hasnulls; type_length=16, logicalType=Meta.IntType(Int16))
+    Meta.SchemaElement(name, t, hasnulls; type_length=16, logicalType=Meta.IntType(Int16))
 end
 function Meta.SchemaElement(name::AbstractString, t::ParqInt32, hasnulls::Bool=false)
-    Meta.SchemaElement(name, Int32, hasnulls; type_length=32, logicalType=Meta.IntType(Int32))
+    Meta.SchemaElement(name, t, hasnulls; type_length=32, logicalType=Meta.IntType(Int32))
 end
 function Meta.SchemaElement(name::AbstractString, t::ParqInt64, hasnulls::Bool=false)
-    Meta.SchemaElement(name, Int64, hasnulls; type_length=64, logicalType=Meta.IntType(Int64))
+    Meta.SchemaElement(name, t, hasnulls; type_length=64, logicalType=Meta.IntType(Int64))
 end
 function Meta.SchemaElement(name::AbstractString, t::ParqFloat32, hasnulls::Bool=false)
-    Meta.SchemaElement(name, Float32, hasnulls; type_length=32)
+    Meta.SchemaElement(name, t, hasnulls; type_length=32)
 end
 function Meta.SchemaElement(name::AbstractString, t::ParqFloat64, hasnulls::Bool=false)
-    Meta.SchemaElement(name, Float64, hasnulls; type_length=64)
+    Meta.SchemaElement(name, t, hasnulls; type_length=64)
 end
 function Meta.SchemaElement(name::AbstractString, t::ParqByteArray, hasnulls::Bool=false)
-    Meta.SchemaElement(name, Vector{UInt8}, hasnulls)
+    Meta.SchemaElement(name, t, hasnulls)
 end
 function Meta.SchemaElement(name::AbstractString, t::ParqFixedByteArray{N}, hasnulls::Bool=false) where {N}
-    Meta.SchemaElement(name, (SVector{M,UInt8} where {M}), hasnulls; type_length=N)
+    Meta.SchemaElement(name, t, hasnulls; type_length=N)
 end
 
 function Meta.SchemaElement(name::AbstractString, t::ParqDecimal, hasnulls::Bool=false)
-    bt = if t.precision ≤ 9
-        Int32
-    elseif t.precision ≤ 18
-        Int64
-    else
-        throw(ArgumentError("maximum decimal precision currently supported is 18"))
-    end
-    Meta.SchemaElement(name, bt, hasnulls; type_length=sizeof(bt),
+    Meta.SchemaElement(name, t, hasnulls; type_length=sizeof(bt),
                        logicalType=Meta.DecimalType(scale=-t.scale, precision=t.precision))
 end
 
 function Meta.SchemaElement(name::AbstractString, t::ParqString, hasnulls::Bool=false)
-    Meta.SchemaElement(name, Vector{UInt8}, hasnulls; logicalType=Meta.StringType())
+    Meta.SchemaElement(name, t, hasnulls; logicalType=Meta.StringType())
 end
 
 function Meta.SchemaElement(name::AbstractString, t::ParqDate, hasnulls::Bool=false)
-    Meta.SchemaElement(name, Int32, hasnulls; logicalType=Meta.DateType())
+    Meta.SchemaElement(name, t, hasnulls; logicalType=Meta.DateType())
 end
 
 function Meta.SchemaElement(name::AbstractString, t::ParqTime, hasnulls::Bool=false)
     # we follow Julia's Time type and only ever use nanoseconds
     u = Meta.TimeUnit(NANOS=Meta.NaonSeconds())
-    Meta.SchemaElement(name, Int64, hasnulls;
+    Meta.SchemaElement(name, t, hasnulls;
                        logicalType=Meta.TimeType(isAdjustedToUTC=false, unit=u))
 end
 
 function Meta.SchemaElement(name::AbstractString, t::ParqDateTime, hasnulls::Bool=false)
     # we follow Julia's DateTime type and only ever use milliseconds
     u = Meta.TimeUnit(MILLIS=Meta.MilliSeconds())
-    Meta.SchemaElement(name, Int64, hasnulls;
+    Meta.SchemaElement(name, t, hasnulls;
                        logicalType=Meta.TimestampType(isAdjustedToUTC=false, unit=u))
 end
 
 function Meta.SchemaElement(name::AbstractString, t::ParqJSON, hasnulls::Bool=false)
-    Meta.SchemaElement(name, Vector{UInt8}, hasnulls; logicalType=Meta.JsonType())
+    Meta.SchemaElement(name, t, hasnulls; logicalType=Meta.JsonType())
 end
 
 function Meta.SchemaElement(name::AbstractString, t::ParqBSON, hasnulls::Bool=false)
-    Meta.SchemaElement(name, Vector{UInt8}, hasnulls; logicalType=Meta.BsonType())
+    Meta.SchemaElement(name, t, hasnulls; logicalType=Meta.BsonType())
 end
 
 function Meta.SchemaElement(name::AbstractString, t::ParqUUID, hasnulls::Bool=false)
-    Meta.SchemaElement(name, (SVector{N,UInt8} where {N}), hasnulls; type_length=16, logicalType=Meta.UUIDType())
+    Meta.SchemaElement(name, t, hasnulls; type_length=128, logicalType=Meta.UUIDType())
 end
 
 function Meta.SchemaElement(name::AbstractString, t::ParqMissing, hasnulls::Bool=false)
-    Meta.SchemaElement(name, Int32, hasnulls; logicalType=Meta.NullType())
+    Meta.SchemaElement(name, t, hasnulls; logicalType=Meta.NullType())
 end
 
 #TODO: in the below I'm starting to figure out serialization but it's still just a random mess
@@ -168,24 +200,24 @@ end
 
 function thrift_type_code(t::ParquetBitsType)
     Int32(if t isa ParqBool
-        0
-    elseif t isa ParqInt32
-        1
-    elseif t isa ParqInt64
-        2
-    elseif t isa ParqInt96
-        3
-    elseif t isa ParqFloat32
-        4
-    elseif t isa ParqFloat64
-        5
-    elseif t isa ParqByteArray
-        6
-    elseif t isa ParqFixedByteArray
-        7
-    else
-        throw(ArgumentError("$t is not a valid parquet bits type"))
-    end)
+              0
+          elseif t isa ParqInt32
+              1
+          elseif t isa ParqInt64
+              2
+          elseif t isa ParqInt96
+              3
+          elseif t isa ParqFloat32
+              4
+          elseif t isa ParqFloat64
+              5
+          elseif t isa ParqByteArray
+              6
+          elseif t isa ParqFixedByteArray
+              7
+          else
+              throw(ArgumentError("$t is not a valid parquet bits type"))
+          end)
 end
 
 function Meta.Statistics(s::ColumnStatistics)
@@ -279,7 +311,42 @@ function Meta.FileMetaData(sch::AbstractVector{Meta.SchemaElement}, rgs::Abstrac
                          )
 end
 
-function writepage_plain(io::IO, v; compression=Val{:uncompressed})
-    v′ = compress(compression, skipmissing(v))
-    h = Meta.PageHeader(eltype(v), sizeof(v), sizeof(v′), Meta.DataPageHeaderV2())
+
+function Meta.Statistics(v::AbstractVector; n_nulls::Integer=count(ismissing, v))
+    #NOTE: min_value and max_value are not yet implemented
+    Meta.Statistics(;null_count=n_nulls, distinct_count=length(unique(v)))
 end
+
+function Meta.DataPageHeaderV2(v::AbstractVector, enc::Symbol;
+                               compute_statistics::Bool=false,
+                               is_compressed::Bool=false,
+                              )
+    n_nulls = count(ismissing, v)
+    #FIX: need to figure out how we compute levels lengths
+    o = Meta.DataPageHeaderV2(;num_values=length(v),
+                              num_nulls=n_nulls,
+                              num_rows=length(v),  # is this right??
+                              encoding=thriftenumcode(enc),
+                              definition_levels_byte_length=nothing, #HOW TO COMPUTE???
+                              repetition_levels_byte_length=nothing, #HOW TO COMPUTE???
+                              is_compressed,
+                             )
+    if compute_statistics
+        o[:statistics] = Meta.Statistics(v; n_nulls)
+    end
+    o
+end
+
+function Meta.DictionaryPageHeader(v::AbstractVector, enc::Symbol; is_sorted::Bool=false)
+    Meta.DictionaryPageHeader(;num_values=length(v), encoding=thriftenumcode(enc), is_sorted)
+end
+
+function Meta.PageHeader(v::AbstractVector, enc::Symbol; kw...)
+    #ISSUE: going to have to be able to compute all sizes...
+end
+
+
+function writepage(io::IO, t::ParquetType, enc::Symbol, v::AbstractVector)
+
+end
+

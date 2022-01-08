@@ -55,6 +55,13 @@ function thriftgetenum(t, x, s, d::Symbol)
     thriftenum(t, getproperty(x, s))
 end
 
+"""
+    thriftenumcode(t, s::Symbol)
+
+Get the integer code corresponding to member `s` of thrift enum type `t`.
+"""
+thriftenumcode(t, s::Symbol) = getproperty(t, Symbol(uppercase(string(s))))
+
 # this is a little dubious but JSON metadata is very common so what the hell
 function _try_json_parse(str::AbstractString)
     try
