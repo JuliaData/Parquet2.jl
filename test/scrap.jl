@@ -17,8 +17,11 @@ _fastparquet_test_dir() = "/home/expandingman/src/fastparquet/test-data/"
 _sparkparq() = joinpath(_fastparquet_test_dir(), "spark-date-empty-rg.parq")
 
 function wtf()
-    ds = testload(:std_pyarrow, subset_length=16*1024, fetch_by_column=true)
-    ds, get(ds), ds[1][1]
+    io = IOBuffer()
+    Parquet2.bitpack(io, 1:5, 4)
+    o = take!(io)
+    println.(bitstring.(o))
+    Parquet2.BitUnpackVector{Int}(o, 4, 5)
 end
 
 

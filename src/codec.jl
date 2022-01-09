@@ -8,6 +8,7 @@ end
 
 """
     bitpack!(o::AbstractVector{UInt8}, a, v::AbstractVector, w::Integer)
+    bitpack!(io::IO, v::AbstractVector, w::Integer)
 
 Pack the first `w` bits of each value of `v` into bytes in the vector `o` starting from index `a`.  If the values
 of `v` have any non-zero bits beyond the first `w` they will be truncated.
@@ -29,12 +30,31 @@ function bitpack!(o::AbstractVector{UInt8}, a::Integer, v::AbstractVector, w::In
     o
 end
 
+# this is the same as the above but for io instead of vector
+function bitpack!(io::IO, v::AbstractVector, w::Integer)
+    b = 1
+    n = 0
+    c = 0x00
+    for (i, x) ∈ enumerate(v)
+        ω = 1
+        while ω ≤ w
+            u, ω, b = _bitpack_select_bits(x, w, ω, b)
+            c |= u
+            b > 8 && (n += write(io, c); b = 1; c = 0x00)
+        end
+        b ≠ 1 && i == lastindex(v) && (n += write(io, c))
+    end
+    n
+end
+
 """
     bitpack(v::AbstractVector, w)
+    bitpack(io::IO, w)
 
 Pack the first `w` bits of each value of `v` into the bytes of a new `Vector{UInt8}` buffer.
 """
 bitpack(v::AbstractVector, w::Integer) = bitpack!(zeros(UInt8, cld(w*length(v), 8)), 1, v, w)
+bitpack(io::IO, v::AbstractVector, w::Integer) = bitpack!(io, v, w)
 
 """
     bitmask(𝒯, α, β)
@@ -265,4 +285,9 @@ function decodehybrid(::Type{Vector{𝒯}}, io::IO, w::Integer, ℓ::Integer;
                       nbytes::Integer=Int(read(io, UInt32))) where {𝒯}
     v = Vector{𝒯}(undef, ℓ)
     decodehybrid!(v, io, w, ℓ; nbytes)
+end
+
+#FUCK: finish this!!!
+function encodehybrid(io::IO, v::AbstractVector)
+
 end

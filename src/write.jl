@@ -346,7 +346,36 @@ function Meta.PageHeader(v::AbstractVector, enc::Symbol; kw...)
 end
 
 
-function writepage(io::IO, t::ParquetType, enc::Symbol, v::AbstractVector)
+struct PageWriter{𝒯<:ParquetBitsType,𝒱<:AbstractVector,ℐ<:IO}
+    type::𝒯
+    data::𝒱
+    io::ℐ
+    encoding::Symbol
+    is_dict_pool::Bool
+end
 
+encoding(pw::PageWriter) = pw.encoding
+isdictpool(pw::PageWriter) = pw.is_dict_pool
+nvalues(pw::PageWriter) = length(pw.data)
+
+function _writelevels!(maxlevel, haslevels, pw::PageWriter)
+    m = maxlevel(pw)
+    haslevels(pw) || return nothing
+    encodehybrid(io, pw.data, bitwidth(m), nvalues(pw))
+    nothing
+end
+
+# for now we guess what this should look like by using `loadbits` as a template
+function writebits!(pw::PageWriter)
+    writereplevels!(pw)
+    writedeflevels!(pw)
+    enc = encoding(pw)
+    if enc == :plain
+        writebitsplain!(pw)
+    elseif enc == :rle_dictionary
+        isdictpool(pw) ? writebitsplain(pw) : writebitshybrid_dictrefs(pw)
+    else
+        error("unknown encoding: $enc")
+    end
 end
 
