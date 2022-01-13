@@ -253,8 +253,8 @@ function decodehybrid(io::IO, ::Type{𝒯}, w::Integer, ℓ::Integer;
             push!(vs, v)
         end
     end
-    # return types seem reasonable, but this still makes me a little nervous...
-    Vcat(vs...)
+    #TODO: this is obviously very inefficient, so you shouldn't use this method right now
+    vcat(vs...)
 end
 
 function decodehybrid!(v::AbstractVector{𝒯}, io::IO, w::Integer, ℓ::Integer;
@@ -287,7 +287,14 @@ function decodehybrid(::Type{Vector{𝒯}}, io::IO, w::Integer, ℓ::Integer;
     decodehybrid!(v, io, w, ℓ; nbytes)
 end
 
-#FUCK: finish this!!!
-function encodehybrid(io::IO, v::AbstractVector)
-
+#TODO: looks like this works but needs a lot of validation...
+# obviously it's only currently handling a narrow use case, but I don't think I'm going to support
+# anything else
+function encodehybrid(io::IO, v::AbstractVector, w::Integer=bitwidth(maximum(v)))
+    # first write total number of bytes
+    nbytes = cld(w*length(v), 8)
+    h = leb128encode(UInt(8*nbytes << 1) | 1)
+    n = write(io, UInt32(nbytes + length(h)))
+    n += write(io, h)
+    n += bitpack(io, v, w)
 end

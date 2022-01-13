@@ -18,13 +18,9 @@ _sparkparq() = joinpath(_fastparquet_test_dir(), "spark-date-empty-rg.parq")
 
 function wtf()
     io = IOBuffer()
-    Parquet2.bitpack(io, 1:5, 4)
-    o = take!(io)
-    println.(bitstring.(o))
-    Parquet2.BitUnpackVector{Int}(o, 4, 5)
+    Parquet2.encodehybrid(io, 1:5, 3)
+    #take!(io)
+    seekstart(io)
+    Parquet2.decodehybrid(Vector{Int}, io, 3, 5)
 end
 
-
-#TODO: want to be able to read schema from first file and row groups from all in directory as in
-# spark-date-empty-rg example
-# should work even when directories are nested!!!
