@@ -18,9 +18,10 @@ _sparkparq() = joinpath(_fastparquet_test_dir(), "spark-date-empty-rg.parq")
 
 function wtf()
     io = IOBuffer()
-    Parquet2.encodehybrid(io, 1:5, 3)
+    Parquet2.encodehybrid_rle(io, 1, 3; additional_bytes=2)
+    Parquet2.encodehybrid_rle(io, 2, 4; write_preface=false)
     #take!(io)
     seekstart(io)
-    Parquet2.decodehybrid(Vector{Int}, io, 3, 5)
+    Parquet2.decodehybrid(Vector{Int}, io, 2, 7)
 end
 

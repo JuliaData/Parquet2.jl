@@ -158,18 +158,31 @@ their leading zeros truncated.
 """
 function readfixed(io::IO, ::Type{𝒯}, N::Integer, v::𝒯=zero(𝒯)) where {𝒯<:Integer}
     for n ∈ 0:(N-1)
-        b = convert(𝒯, read(io, UInt8))
+        b = 𝒯(read(io, UInt8))
         v = v | (b << 8n)
     end
     v
 end
 function readfixed(w::AbstractArray{UInt8}, ::Type{𝒯}, N::Integer, i::Integer=1, v::𝒯=zero(𝒯)) where {𝒯<:Integer}
     for n ∈ 0:(N-1)
-        b = convert(𝒯, w[i])
+        b = 𝒯(w[i])
         i += 1
         v = v | (b << 8n)
     end
     v
+end
+
+"""
+    writefixed(io::IO, x::Integer)
+
+Write the integer `x` using the minimal number of bytes needed to accurately represent `x`, i.e. by writing
+`bytewidth(x)` bytes.
+"""
+function writefixed(io::IO, x::Integer)
+    nb = bytewidth(x)
+    v = reinterpret(UInt8, [x])
+    foreach(j -> write(io, v[j]), 1:nb)
+    nb
 end
 
 """
@@ -189,10 +202,12 @@ Decode a single run of `η` run-length-encoded values from `io` with bit width `
 """
 decoderle1(io::IO, ::Type{𝒯}, w::Integer, η::Integer) where {𝒯} = Fill(readfixed(io, 𝒯, cld(w, 8)), η)
 
+encoderle1(io::IO, x::Integer) = writefixed(io, x)
+
 """
     decoderle1!(v, io, w, η)
 
-Decode a single run of `η` run-lenght-encoded value from `io` with bit width `w` and store them in `v`.
+Decode a single run of `η` run-length-encoded values from `io` with bit width `w` and store them in `v`.
 Note this fills *all* elemsnts of `v` so it should be appropriately sized.
 """
 function decoderle1!(v::AbstractVector{𝒯}, io::IO, w::Integer, η::Integer) where {𝒯}
@@ -287,14 +302,55 @@ function decodehybrid(::Type{Vector{𝒯}}, io::IO, w::Integer, ℓ::Integer;
     decodehybrid!(v, io, w, ℓ; nbytes)
 end
 
-#TODO: looks like this works but needs a lot of validation...
-# obviously it's only currently handling a narrow use case, but I don't think I'm going to support
-# anything else
-function encodehybrid(io::IO, v::AbstractVector, w::Integer=bitwidth(maximum(v)))
+"""
+    encodehybrid_bitpacked(io::IO, v::AbstractVector, w=bitwidth(maximum(v)); write_preface=true, additional_bytes=0)
+
+Bit-pack `v` and encode it to `io` such that it can be read with `decodehybrid`.  This encodes all data in
+`v` as a single bitpacked run.
+
+If `write_preface` the `Int32` indicating the number of payload bytes will be written, with `additional_bytes`
+additional payload bytes.
+
+**WARNING** Parquet's horribly confusing encoding format does not appear to support arbitrary combinations
+of bitpacked encoding with run-length encoding, because the number of bitpacked-values cannot in general
+be uniquely determined... yeah...
+"""
+function encodehybrid_bitpacked(io::IO, v::AbstractVector, w::Integer=bitwidth(maximum(v));
+                                write_preface::Bool=true, additional_bytes::Integer=0)
     # first write total number of bytes
     nbytes = cld(w*length(v), 8)
-    h = leb128encode(UInt(8*nbytes << 1) | 1)
-    n = write(io, UInt32(nbytes + length(h)))
-    n += write(io, h)
-    n += bitpack(io, v, w)
+    nbytes += n_padding_bytes(nbytes)  # need to take padding into account
+    h = leb128encode(UInt(cld(length(v), 8) << 1) | 1)
+    nbytes += additional_bytes
+    k = 0
+    write_preface && (k += write(io, UInt32(nbytes + length(h))))
+    k′ = write(io, h)
+    k′ += bitpack(io, v, w)
+    # write padding
+    for z ∈ 1:n_padding_bytes(k′)
+        k′ += write(io, 0x00)
+    end
+    k + k′
 end
+
+"""
+    encodehybrid_rle(io::IO, x::Integer, n::Integer; write_preface=false, additional_bytes=0)
+    encodehybrid_rle(io::IO, v::AbstractFill; kw...)
+
+Run-length encode a sequence of `n` copies of `x` to `io`.  Such a sequence can also be described as a
+`AbstractFill` array.
+
+If `write_preface` the `Int32` indicating the number of payload bytes will  be written, with `additional_bytes`
+additional payload bytes.
+
+**WARNING** This cannot be combined arbitrarily with `encodehybrid_bitpacked`, see that function's documentation.
+"""
+function encodehybrid_rle(io::IO, x::Integer, n::Integer; write_preface::Bool=true, additional_bytes::Integer=0)
+    nbytes = bytewidth(x) + additional_bytes
+    h = leb128encode(UInt(n) << 1)
+    k = 0
+    write_preface && (k += write(io, UInt32(nbytes + length(h))))
+    k += write(io, h)
+    k += encoderle1(io, x)
+end
+encodehybrid_rle(io::IO, v::FillArrays.AbstractFill{<:Integer}; kw...) = encodehybrid_rle(io, first(v), length(v); kw...)

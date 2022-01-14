@@ -67,7 +67,7 @@ function Meta.LogicalType(t)
 end
 
 # just can't be bothered to enumerate all types again
-convert(::Type{Meta.LogicalType}, x) = Meta.LogicalType(x)
+Base.convert(::Type{Meta.LogicalType}, x) = Meta.LogicalType(x)
 
 thrift_root_schema_element(m::Integer) = Meta.SchemaElement(;name="schema", num_children=m)
 
