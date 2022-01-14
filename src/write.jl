@@ -341,28 +341,74 @@ function Meta.DictionaryPageHeader(v::AbstractVector, enc::Symbol; is_sorted::Bo
     Meta.DictionaryPageHeader(;num_values=length(v), encoding=thriftenumcode(enc), is_sorted)
 end
 
-function Meta.PageHeader(v::AbstractVector, enc::Symbol; kw...)
-    #ISSUE: going to have to be able to compute all sizes...
+#FIX: need to support compression!!!
+function Meta.PageHeader(v::AbstractVector, enc::Symbol;
+                         page_type::Symbol=:data_page_v2,
+                         kw...)
+    Meta.PageHeader(;type=thriftenumcode(page_type),
+                    compressed_page_size=positionδ(pw)
+                   )
 end
 
 
-struct PageWriter{𝒯<:ParquetBitsType,𝒱<:AbstractVector,ℐ<:IO}
+mutable struct PageWriter{𝒯<:ParquetBitsType,𝒱<:AbstractVector,ℐ<:IO}
     type::𝒯
     data::𝒱
     io::ℐ
     encoding::Symbol
     is_dict_pool::Bool
+    compute_statistics::Bool
+    pos_init::Int
+    nbytes_rep_levels::Int
+    nbytes_def_levels::Int
+end
+
+function PageWriter(t::ParquetBitsType, io::IO, v::AbstractVector, enc::Symbol=:plain;
+                    is_dict_pool::Bool=false,
+                    compute_statistics::Bool=false,
+                   )
+    PageWriter{typeof(t),typeof(v),typeof(io)}(t, v, io, enc, is_dict_pool,
+                                               compute_statistics,
+                                               position(io),
+                                               0, 0)
+end
+function PageWriter(io::IO, v::AbstractVector, enc::Symbol=:plain; kw...)
+    PageWriter(parqtype(eltype(v)), io, v, enc; kw...)
+end
+
+function Meta.DataPageHeaderV2(pw::PageWriter)
+    Meta.DataPageHeaderV2(pw.data, encoding(pw);
+                          compute_statistics=pw.compute_statistics,
+                          is_compressed=false,
+                         )
+end
+
+#FIX: this is nowhere near done;
+#not determining page type properly
+#not handling compression
+function Meta.PageHeader(pw::PageWriter)
+    o = Meta.PageHeader(;type=:data_page_v2,
+                        uncompressed_page_size=positionδ(pw),
+                        compressed_page_size=positionδ(pw),
+                       )
+    o[:data_page_header_v2] = Meta.DataPageHeaderV2(pw)
+    o
 end
 
 encoding(pw::PageWriter) = pw.encoding
 isdictpool(pw::PageWriter) = pw.is_dict_pool
 nvalues(pw::PageWriter) = length(pw.data)
+maxdeflevel(pw::PageWriter) = maxdeflevel(pw.data)
 
-function _writelevels!(maxlevel, haslevels, pw::PageWriter)
-    m = maxlevel(pw)
-    haslevels(pw) || return nothing
-    encodehybrid(io, pw.data, bitwidth(m), nvalues(pw))
-    nothing
+positionδ(pw::PageWriter) = position(pw.io) - pw.pos_init
+
+#TODO: I think we need this for strings...
+writereplevels!(pw::PageWriter) = nothing
+
+function writedeflevels!(pw::PageWriter)
+    m = maxdeflevel(pw)
+    pw.nbytes_def_levels += encodehybrid_bitpacked(pw.io, pw.data, bitwidth(m))
+    pw
 end
 
 # for now we guess what this should look like by using `loadbits` as a template

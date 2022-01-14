@@ -476,6 +476,9 @@ function maxdeflevel(r::SchemaNode, p::AbstractVector{<:AbstractString})
     length(p) ≤ 1 ? l : (l + maxdeflevel(r, p[1:(end-1)]))
 end
 
+maxdeflevel(v::AbstractVector{Union{𝒯,Missing}}) where {𝒯} = 1
+maxdeflevel(v::AbstractVector) = 0
+
 
 """
     ColumnStatistics
