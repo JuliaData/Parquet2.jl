@@ -18,7 +18,7 @@ _sparkparq() = joinpath(_fastparquet_test_dir(), "spark-date-empty-rg.parq")
 
 function wtf()
     io = IOBuffer()
-    pw = PageWriter(io, 1:5)
-    writedeflevels!(pw)
+    Parquet2.encodehybrid_rle(io, [1,1,1,2,2,2,2,3,3])
+    seekstart(io)
+    Parquet2.decodehybrid(Vector{Int}, io, 3, 9)
 end
-

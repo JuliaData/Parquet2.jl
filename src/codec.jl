@@ -335,10 +335,8 @@ end
 
 """
     encodehybrid_rle(io::IO, x::Integer, n::Integer; write_preface=false, additional_bytes=0)
-    encodehybrid_rle(io::IO, v::AbstractFill; kw...)
 
-Run-length encode a sequence of `n` copies of `x` to `io`.  Such a sequence can also be described as a
-`AbstractFill` array.
+Run-length encode a sequence of `n` copies of `x` to `io`.
 
 If `write_preface` the `Int32` indicating the number of payload bytes will  be written, with `additional_bytes`
 additional payload bytes.
@@ -353,4 +351,19 @@ function encodehybrid_rle(io::IO, x::Integer, n::Integer; write_preface::Bool=tr
     k += write(io, h)
     k += encoderle1(io, x)
 end
-encodehybrid_rle(io::IO, v::FillArrays.AbstractFill{<:Integer}; kw...) = encodehybrid_rle(io, first(v), length(v); kw...)
+
+"""
+    encodehybrid_rle(io::IO, v::AbstractVector{<:Integer})
+
+Write the vector `v` to `io` using the parquet run-length encoding.
+"""
+function encodehybrid_rle(io::IO, v::AbstractVector{<:Integer})
+    isempty(v) && return 0
+    buf = IOBuffer()
+    for w ∈ RunsIterator(v)
+        encodehybrid_rle(buf, first(w), length(w); write_preface=false)
+    end
+    nbytes = position(buf)
+    nw = write(io, UInt32(nbytes))
+    nw += write(io, take!(buf))
+end

@@ -50,3 +50,13 @@ dsd = Parquet2.Dataset("/path/to/directory/")
 ```
 
 For more information please see [the documentation](https://ExpandingMan.gitlab.io/Parquet2.jl/).
+
+## Note about writing
+The parquet format requires certain metadata be known before writing a data page (parquet's unit of
+serialization).  This is a very bad feature.  It is likely much cheaper to compute these metadata
+prior to writing out the data in most cases, but this comes at an enormous cost in complexity and
+effort.  Therefore, at least for the time being, when Parquet2.jl writes data it uses intermediate
+buffers, making it significantly sub-optimal for writing in most cases.  It's possible that because
+of this it is doomed to be slower than other parquet writers, though you should not make this
+assumption since it seems likely that (at least some of) the other parquet writers available do the
+same thing.

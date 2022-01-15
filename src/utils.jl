@@ -140,6 +140,18 @@ end
 readthriftδ(v::AbstractVector{UInt8}, ::Type{𝒯}) where {𝒯} = readthriftδ(IOBuffer(v), 𝒯)
 
 """
+    writethrift(io, x)
+
+Write the thrift object `x` to the `io`.
+"""
+function writethrift(io::IO, x)
+    # Thrift.jl does not even define write properly so we have to do this
+    p = position(io)
+    write(TCompactProtocol(TFileTransport(io)), x)
+    position(io) - p
+end
+
+"""
     vcat_check_single(vs)
 
 If `vs` has more than one element, return a lazily concatenated array, otherwise, return the only element.
@@ -227,3 +239,45 @@ Base.getindex(idx::NameIndex, ::Type{Int}, n::AbstractString) = idx.rev[n]
 Base.getindex(idx::NameIndex, ::Type{String}, n::Integer) = idx.names[n]
 
 Base.names(idx::NameIndex) = idx.names
+
+
+"""
+    RunsIterator
+
+An iterator which will return `Fill` arrays for each contiguous ordered set of like values in the provided
+vector.  This is useful for parquet format "run length encoding".
+
+## Example
+```julia
+◖◗ collect(RunsIterator([1,1,2,2,2,3]))
+3-element Vector{Any}:
+ 2-element Fill{Int64}, with entries equal to 1
+ 3-element Fill{Int64}, with entries equal to 2
+ 1-element Fill{Int64}, with entry equal to 3
+
+◖◗ vcat(ans...) == [1,1,2,2,2,3]
+true
+```
+"""
+struct RunsIterator{𝒱<:AbstractVector}
+    v::𝒱
+end
+
+Base.IteratorSize(::Type{<:RunsIterator}) = Base.SizeUnknown()
+Base.IteratorEltype(::Type{<:RunsIterator}) = Base.HasEltype()
+Base.eltype(ri::RunsIterator) = Fill{eltype(ri.v),1,Tuple{Base.OneTo{Int}}}
+
+function Base.iterate(ri::RunsIterator, s=1)
+    s > length(ri.v) && return nothing
+    x = ri.v[s]
+    r = 1  # number of instances seen
+    s += 1
+    while s ≤ length(ri.v)
+        if ri.v[s] == x
+            r, s = (r+1, s+1)
+        else
+            break
+        end
+    end
+    Fill(x, r), s
+end
