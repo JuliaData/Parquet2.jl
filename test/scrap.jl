@@ -17,8 +17,8 @@ _fastparquet_test_dir() = "/home/expandingman/src/fastparquet/test-data/"
 _sparkparq() = joinpath(_fastparquet_test_dir(), "spark-date-empty-rg.parq")
 
 function wtf()
+    pw = Parquet2.PageWriter(Parquet2.ParqInt64(), [1,2,3])
     io = IOBuffer()
-    Parquet2.encodehybrid_rle(io, [1,1,1,2,2,2,2,3,3])
-    seekstart(io)
-    Parquet2.decodehybrid(Vector{Int}, io, 3, 9)
+    write(io, pw)
+    pw, take!(io)
 end

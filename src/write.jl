@@ -320,15 +320,16 @@ end
 function Meta.DataPageHeaderV2(v::AbstractVector, enc::Symbol;
                                compute_statistics::Bool=false,
                                is_compressed::Bool=false,
+                               nbytes_def_levels::Integer=0,
+                               nbytes_rep_levels::Integer=0,
                               )
     n_nulls = count(ismissing, v)
-    #FIX: need to figure out how we compute levels lengths
     o = Meta.DataPageHeaderV2(;num_values=length(v),
                               num_nulls=n_nulls,
                               num_rows=length(v),  # is this right??
-                              encoding=thriftenumcode(enc),
-                              definition_levels_byte_length=nothing, #HOW TO COMPUTE???
-                              repetition_levels_byte_length=nothing, #HOW TO COMPUTE???
+                              encoding=thriftenumcode(Meta.Encoding, enc),
+                              definition_levels_byte_length=nbytes_def_levels,
+                              repetition_levels_byte_length=nbytes_rep_levels,
                               is_compressed,
                              )
     if compute_statistics
@@ -341,57 +342,52 @@ function Meta.DictionaryPageHeader(v::AbstractVector, enc::Symbol; is_sorted::Bo
     Meta.DictionaryPageHeader(;num_values=length(v), encoding=thriftenumcode(enc), is_sorted)
 end
 
-#FIX: need to support compression!!!
-function Meta.PageHeader(v::AbstractVector, enc::Symbol;
-                         page_type::Symbol=:data_page_v2,
-                         kw...)
-    Meta.PageHeader(;type=thriftenumcode(page_type),
-                    compressed_page_size=positionδ(pw)
-                   )
-end
 
-
-mutable struct PageWriter{𝒯<:ParquetBitsType,𝒱<:AbstractVector,ℐ<:IO}
+mutable struct PageWriter{𝒯<:ParquetBitsType,𝒱<:AbstractVector,𝒞}
     type::𝒯
     data::𝒱
-    io::ℐ
+    buffer::IOBuffer
+    compress::𝒞
     encoding::Symbol
     is_dict_pool::Bool
+    has_null::Bool
     compute_statistics::Bool
-    pos_init::Int
     nbytes_rep_levels::Int
     nbytes_def_levels::Int
+    nbytes_compressed::Int
+    nbytes_uncompressed::Int
+    buffer_complete::Bool
 end
 
-function PageWriter(t::ParquetBitsType, io::IO, v::AbstractVector, enc::Symbol=:plain;
+function PageWriter(t::ParquetBitsType, v::AbstractVector, enc::Symbol=:plain;
+                    compress=identity,
                     is_dict_pool::Bool=false,
                     compute_statistics::Bool=false,
                    )
-    PageWriter{typeof(t),typeof(v),typeof(io)}(t, v, io, enc, is_dict_pool,
-                                               compute_statistics,
-                                               position(io),
-                                               0, 0)
-end
-function PageWriter(io::IO, v::AbstractVector, enc::Symbol=:plain; kw...)
-    PageWriter(parqtype(eltype(v)), io, v, enc; kw...)
+    has_null = eltype(v) >: Missing
+    o = PageWriter{typeof(t),typeof(v),typeof(compress)}(t, v, IOBuffer(), compress, enc, is_dict_pool, has_null,
+                                                         compute_statistics,
+                                                         -1, -1, -1, -1, false)
+    writebits!(o)
+    o
 end
 
 function Meta.DataPageHeaderV2(pw::PageWriter)
     Meta.DataPageHeaderV2(pw.data, encoding(pw);
                           compute_statistics=pw.compute_statistics,
-                          is_compressed=false,
+                          is_compressed=(pw.compress ≠ identity),
+                          nbytes_def_levels=pw.nbytes_def_levels,
+                          nbytes_rep_levels=pw.nbytes_rep_levels,
                          )
 end
 
-#FIX: this is nowhere near done;
-#not determining page type properly
-#not handling compression
+#FIX: right now this only handles plain encoding for non-dict!!!
 function Meta.PageHeader(pw::PageWriter)
-    o = Meta.PageHeader(;type=:data_page_v2,
-                        uncompressed_page_size=positionδ(pw),
-                        compressed_page_size=positionδ(pw),
+    o = Meta.PageHeader(;_type=thriftenumcode(Meta.PageType, :data_page_v2),
+                        uncompressed_page_size=pw.nbytes_uncompressed,
+                        compressed_page_size=pw.nbytes_compressed,
                        )
-    o[:data_page_header_v2] = Meta.DataPageHeaderV2(pw)
+    o.data_page_header_v2 = Meta.DataPageHeaderV2(pw)
     o
 end
 
@@ -400,14 +396,27 @@ isdictpool(pw::PageWriter) = pw.is_dict_pool
 nvalues(pw::PageWriter) = length(pw.data)
 maxdeflevel(pw::PageWriter) = maxdeflevel(pw.data)
 
-positionδ(pw::PageWriter) = position(pw.io) - pw.pos_init
-
-#TODO: I think we need this for strings...
-writereplevels!(pw::PageWriter) = nothing
+function writereplevels!(pw::PageWriter)
+    pw.nbytes_rep_levels = 0
+    pw
+end
 
 function writedeflevels!(pw::PageWriter)
-    m = maxdeflevel(pw)
-    pw.nbytes_def_levels += encodehybrid_bitpacked(pw.io, pw.data, bitwidth(m))
+    if pw.has_null
+        m = maxdeflevel(pw)
+        pw.nbytes_def_levels += encodehybrid_bitpacked(pw.buffer, pw.data, bitwidth(m))
+    else
+        pw.nbytes_def_levels = 0
+    end
+    pw
+end
+
+function writebitsplain!(pw::PageWriter)
+    pw.nbytes_uncompressed = 0
+    #TODO: we don't need padding do we?
+    for x ∈ skipmissing(pw.data)
+        pw.nbytes_uncompressed += write(pw.buffer, x)
+    end
     pw
 end
 
@@ -419,9 +428,20 @@ function writebits!(pw::PageWriter)
     if enc == :plain
         writebitsplain!(pw)
     elseif enc == :rle_dictionary
-        isdictpool(pw) ? writebitsplain(pw) : writebitshybrid_dictrefs(pw)
+        isdictpool(pw) ? writebitsplain!(pw) : writebitshybrid_dictrefs!(pw)
     else
         error("unknown encoding: $enc")
     end
+    pw.buffer_complete = true
+    pw
 end
 
+#TODO: this looks like it's working but I haven't been able to validate it yet
+function Base.write(io::IO, pw::PageWriter)
+    pw.buffer_complete || error("tried to write a page buffer that wasn't constructed yet")
+    buf = pw.compress(take!(pw.buffer))
+    pw.nbytes_compressed = length(buf)
+    h = Meta.PageHeader(pw)
+    nw = writethrift(io, h)
+    nw += write(io, buf)
+end
