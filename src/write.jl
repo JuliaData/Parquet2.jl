@@ -288,7 +288,10 @@ function Meta.RowGroup(rg::RowGroup;
 end
 
 """
-    thrift_schema(𝒻, sch::Tables.Schema)
+    thrift_schema([𝒻,] sch::Tables.Schema)
+
+Create a thrift schema object (`Vector{Meta.SchemaElement}`) from a Tables.jl schema.  The function `𝒻` should
+return a `ParquetType` given each (non-missing) Julia element type from the schema.
 """
 function thrift_schema(𝒻, sch::Tables.Schema)
     m = length(sch.types)
@@ -310,7 +313,6 @@ function Meta.FileMetaData(sch::AbstractVector{Meta.SchemaElement}, rgs::Abstrac
                           created_by=_created_by_string(),
                          )
 end
-
 
 function Meta.Statistics(v::AbstractVector; n_nulls::Integer=count(ismissing, v))
     #NOTE: min_value and max_value are not yet implemented
@@ -444,4 +446,15 @@ function Base.write(io::IO, pw::PageWriter)
     h = Meta.PageHeader(pw)
     nw = writethrift(io, h)
     nw += write(io, buf)
+end
+
+
+function writerowgroup(io::IO, tbl)
+    tbl = Tables.Columns(Tables.columns(tbl))
+    nrows = length(first(tbl))
+    rg = Meta.RowGroup(;columns=Meta.Column[], num_rows=nrows)
+    for col ∈ tbl
+
+    end
+    rg
 end
