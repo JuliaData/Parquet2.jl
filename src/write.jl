@@ -226,11 +226,14 @@ return a `ParquetType` given each (non-missing) Julia element type from the sche
 function thrift_schema(𝒻, sch::Tables.Schema)
     m = length(sch.types)
     o = Vector{Meta.SchemaElement}(undef, m+1)
-    o[1] = thrift_root_schema_element(m)
-    zip(sch.names, sch.types) |> Enumerate() |> Map() do (i, (n, t))
+    idx = 1
+    o[idx] = thrift_root_schema_element(m)
+    for (n, t) ∈ zip(sch.names, sch.types)
+        idx += 1
         hasnulls = t >: Missing
-        o[i] = Meta.SchemaElement(string(n), 𝒻(t), hasnulls)
-    end |> foldxl(right)
+        o[idx] = Meta.SchemaElement(string(n), 𝒻(t), hasnulls)
+    end
+    o
 end
 thrift_schema(sch::Tables.Schema) = thrift_schema(parqtype, sch)
 
@@ -242,6 +245,9 @@ function Meta.FileMetaData(sch::AbstractVector{Meta.SchemaElement}, rgs::Abstrac
                           key_value_metadata=pack_thrift_metadata(metadata),
                           created_by=_created_by_string(),
                          )
+end
+function Meta.FileMetaData(tbl, rgs::AbstractVector{Meta.RowGroup}; metadata::AbstractDict=Dict())
+    Meta.FileMetaData(thrift_schema(Tables.schema(tbl)), rgs, ntablerows(tbl); metadata)
 end
 
 function Meta.Statistics(v::AbstractVector; n_nulls::Integer=count(ismissing, v))
@@ -416,10 +422,26 @@ function writerowgroup(io::IO, path::AbstractString, tbl)
     sch = Tables.schema(tbl)
     nrows = length(first(tbl))
     cols = Vector{Meta.Column}(undef, length(tbl))
-    rg = Meta.RowGroup(;columns=cols, num_rows=nrows)
+    p₀ = position(io)
     for (i, name) ∈ enumerate(sch.names)
         cols[i] = writecolumn(io, path, string(name), tbl[name])
     end
-    rg
+    Meta.RowGroup(;columns=cols, num_rows=nrows, total_byte_size=position(io)-p₀)
 end
 writerowgroup(io::IO, tbl) = writerowgroup(io, "", tbl)
+
+# write file with arbitrary table iterator
+function writefile(io::IO, path::AbstractString, tbl;
+                   metadata::AbstractDict=Dict(),
+                  )
+    write(io, MAGIC)
+    rg = Vector{Meta.RowGroup}()
+    for stbl ∈ Tables.partitions(tbl)
+        push!(rg, writerowgroup(io, path, stbl))
+    end
+    fmd = Meta.FileMetaData(tbl, rg; metadata)
+    writethrift(io, fmd)
+    write(io, MAGIC)
+    fmd
+end
+writefile(io::IO, tbl; kw...) = writefile(io, "", tbl; kw...)

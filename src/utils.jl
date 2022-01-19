@@ -173,6 +173,23 @@ function concat_integer(v::AbstractVector)
     o
 end
 
+"""
+    ntablerows(tbl)
+
+Return the number of rows in an object implementing the Tables.jl interface.
+"""
+ntablerows(tbl) = length(Tables.rowaccess(tbl) ? Tables.rows(tbl) : Tables.getcolumn(tbl, 1))
+
+"""
+    ntablecolumns(tbl)
+
+Return the number of columns in an object implementing the Tables.jl interface.
+"""
+function ntablecolumns(tbl)
+    sch = Tables.schema(tbl)
+    length(isnothing(sch) ? Tables.columnnames(tbl) : sch.names)
+end
+
 
 #====================================================================================================
     NOTE:
