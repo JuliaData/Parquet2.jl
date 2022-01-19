@@ -195,31 +195,6 @@ function Meta.SchemaElement(name::AbstractString, t::ParqMissing, hasnulls::Bool
     Meta.SchemaElement(name, t, hasnulls; logicalType=Meta.NullType())
 end
 
-#TODO: in the below I'm starting to figure out serialization but it's still just a random mess
-# and not to be taken seriously
-
-function thrift_type_code(t::ParquetBitsType)
-    Int32(if t isa ParqBool
-              0
-          elseif t isa ParqInt32
-              1
-          elseif t isa ParqInt64
-              2
-          elseif t isa ParqInt96
-              3
-          elseif t isa ParqFloat32
-              4
-          elseif t isa ParqFloat64
-              5
-          elseif t isa ParqByteArray
-              6
-          elseif t isa ParqFixedByteArray
-              7
-          else
-              throw(ArgumentError("$t is not a valid parquet bits type"))
-          end)
-end
-
 function Meta.Statistics(s::ColumnStatistics)
     o = Meta.Statistics()
     for (a, b) ∈ [(:min, :min), (:max, :max), (:null_count, :n_null), (:distinct_count, :n_distinct)]
@@ -230,61 +205,16 @@ function Meta.Statistics(s::ColumnStatistics)
     o
 end
 
-function Meta.ColumnMetaData(c::Column)
-    stats = has_any_statistics(c.statistics) ? nothing : Meta.Statistics(c.statistics)
-    o = Meta.ColumnMetaData(;
-                            _type=thrift_type_code(parqbasetype(c)),
-                            encodings=[],  # not implemented
-                            path_in_schema=c.schema_path,
-                            codec=thrift_codec_code(c.data.compression_codec),
-                            num_values=c.n,
-                            total_uncompressed_size=c.data.ℓ,
-                            total_compressed_size=c.data.compressed_ℓ,
-                            key_value_metadata=pack_thrift_metadata(metadata(c)),
-                            data_page_offset=c.data.data_page_offset,
-                            statistics=stats,
+#FUCK: still can't figure out exactly what constructors I need, try writing it backward
+
+function Meta.ColumnMetaData(t::ParquetType, name::AbstractString, v::AbstractVector, enc::Symbol=:plain;
+                             compute_stats::Bool=false,
+                             data_page_offset::Integer, index_page_offset::Integer
+                            )
+    o = Meta.ColumnMetaData(;_type=t,
+                            encodings=[thriftenumcode(Meta.Encoding, enc)],
+                            path_in_schema=[name],
                            )
-    for (a, b) ∈ [(:data_page_offset, :data_page_offset), (:index_page_offset, :index_page_offset)]
-        v = getproperty(c.data, b)
-        isnothing(v) && continue
-        setproperty!(o, a, v)
-    end
-    o
-end
-
-# for now we will just make things that can't be inferred kwargs
-
-function Meta.Column(c::Column;
-                     file_offset::Integer,
-                    )
-    o = Meta.Column(;
-                    file_path=string(c.file_path),
-                    file_offset,
-                    meta_data=Meta.ColumnMetaData(c),
-                   )
-end
-
-function Meta.RowGroup(rg::RowGroup;
-                       column_file_offsets::AbstractVector{<:Integer},
-                      )
-    cols = zip(column_file_offsets, rg.columns) |> Map(δc -> Meta.Column(δc[2]; file_offset=δc[1])) |> collect
-    o = Meta.RowGroup(;
-                      columns=cols,
-                      total_byte_size=rg.ℓ,
-                      num_rows=rg.nrows,
-                     )
-
-    for (a, b) ∈ [(:total_compressed_size, :compressed_ℓ)]
-        v = getproperty(rg, b)
-        isnothing(v) && continue
-        setproperty!(o, a, v)
-    end
-
-    # check for start index, convert to 0-based indexing
-    v = rg.startindex
-    isnothing(v) || (o.file_offset = v - 1)
-
-    o
 end
 
 """
@@ -335,7 +265,7 @@ function Meta.DataPageHeaderV2(v::AbstractVector, enc::Symbol;
                               is_compressed,
                              )
     if compute_statistics
-        o[:statistics] = Meta.Statistics(v; n_nulls)
+        o.statistics = Meta.Statistics(v; n_nulls)
     end
     o
 end
@@ -448,13 +378,48 @@ function Base.write(io::IO, pw::PageWriter)
     nw += write(io, buf)
 end
 
+default_determine_type(v::AbstractVector) = parqtype(eltype(v))
 
-function writerowgroup(io::IO, tbl)
+#FUCK: you need to do a whole bunch of extra shit to handle compression and different page types...
+#it's not even immediately clear how the compression stats would be defined
+
+function writecolumn(io::IO, path::AbstractString, name::AbstractString, v::AbstractVector, enc::Symbol=:plain;
+                     compression_codec::Symbol=:uncompressed, compute_statistics::Bool=false,
+                     determine_type=default_determine_type,
+                     metadata::AbstractDict=Dict(),
+                    )
+    #TODO: this will need a bunch of extra stuff for different types of pages
+    t = determine_type(v)
+    enctype = encodedtype(t)
+    pw = PageWriter(parqtype(enctype), v, enc; compress=getcompressor(compression_codec), compute_statistics)
+    p₀ = position(io)  # position before anything at all is written
+    n = write(io, pw)
+    md = Meta.ColumnMetaData(;_type=thrift_base_type(enctype),
+                             encodings=[thriftenumcode(Meta.Encoding, enc)],
+                             path_in_schema=[name],
+                             codec=thrift_codec_code(compression_codec),
+                             num_values=length(v),
+                             total_uncompressed_size=n,
+                             total_compressed_size=n,
+                             key_value_metadata=pack_thrift_metadata(metadata),
+                             data_page_offset=p₀,
+                            )
+    o = Meta.Column(;file_offset=p₀,
+                    meta_data=md,
+                   )
+    isempty(path) || (o.file_path = path)
+    o
+end
+
+function writerowgroup(io::IO, path::AbstractString, tbl)
     tbl = Tables.Columns(Tables.columns(tbl))
+    sch = Tables.schema(tbl)
     nrows = length(first(tbl))
-    rg = Meta.RowGroup(;columns=Meta.Column[], num_rows=nrows)
-    for col ∈ tbl
-
+    cols = Vector{Meta.Column}(undef, length(tbl))
+    rg = Meta.RowGroup(;columns=cols, num_rows=nrows)
+    for (i, name) ∈ enumerate(sch.names)
+        cols[i] = writecolumn(io, path, string(name), tbl[name])
     end
     rg
 end
+writerowgroup(io::IO, tbl) = writerowgroup(io, "", tbl)
