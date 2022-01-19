@@ -19,6 +19,6 @@ _sparkparq() = joinpath(_fastparquet_test_dir(), "spark-date-empty-rg.parq")
 function wtf()
     tbl = (A=1.0:5.0,)
     io = IOBuffer()
-    rg = Parquet2.writerowgroup(io, tbl)
-    rg, take!(io)
+    fmd = Parquet2.writefile(io, tbl)
+    fmd, take!(io)
 end
