@@ -440,7 +440,8 @@ function writefile(io::IO, path::AbstractString, tbl;
         push!(rg, writerowgroup(io, path, stbl))
     end
     fmd = Meta.FileMetaData(tbl, rg; metadata)
-    writethrift(io, fmd)
+    ml = writethrift(io, fmd)
+    write(io, Int32(ml))
     write(io, MAGIC)
     fmd
 end
