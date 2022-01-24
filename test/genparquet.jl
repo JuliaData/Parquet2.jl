@@ -137,10 +137,18 @@ pyload(file::Symbol; kw...) = fastparquet.ParquetFile(testfilename(file); kw...)
 
 testload(file::Symbol; kw...) = Parquet2.Dataset(testfilename(file); kw...)
 
-function pyloadbuffer(v::AbstractVector{UInt8}; kw...)
+function pyloadbuffer_fastparquet(v::AbstractVector{UInt8}; kw...)
     mktemp() do path, io
         write(io, v)
         close(io)
         fastparquet.ParquetFile(path; kw...).to_pandas()
+    end
+end
+
+function pyloadbuffer_pyarrow(v::AbstractVector{UInt8}; kw...)
+    mktemp() do path, io
+        write(io, v)
+        close(io)
+        pyarrowq.read_table(path; kw...).to_pandas()
     end
 end

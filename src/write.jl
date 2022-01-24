@@ -30,8 +30,8 @@ function Metadata.FileMetaData(sch::AbstractVector{<:Meta.SchemaElement}, nrows:
     m
 end
 
-Meta.IntType(::Type{𝒯}) where {𝒯<:Signed} = Meta.IntType(bitWidth=sizeof(𝒯), isSigned=true)
-Meta.IntType(::Type{𝒯}) where {𝒯<:Unsigned} = Meta.IntType(bitWidth=sizeof(𝒯), isSigned=false)
+Meta.IntType(::Type{𝒯}) where {𝒯<:Signed} = Meta.IntType(bitWidth=8sizeof(𝒯), isSigned=true)
+Meta.IntType(::Type{𝒯}) where {𝒯<:Unsigned} = Meta.IntType(bitWidth=8sizeof(𝒯), isSigned=false)
 
 function Meta.LogicalType(t)
     n = if t isa Meta.StringType
@@ -339,10 +339,12 @@ function writereplevels!(pw::PageWriter)
     pw
 end
 
+#FUCK: we are still writing corrupt nullable columns
+
 function writedeflevels!(pw::PageWriter)
     if pw.has_null
         m = maxdeflevel(pw)
-        pw.nbytes_def_levels += encodehybrid_bitpacked(pw.buffer, pw.data, bitwidth(m))
+        pw.nbytes_def_levels += encodehybrid_bitpacked(pw.buffer, ismissing.(pw.data), bitwidth(m))
     else
         pw.nbytes_def_levels = 0
     end

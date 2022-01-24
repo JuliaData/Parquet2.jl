@@ -17,7 +17,7 @@ _fastparquet_test_dir() = "/home/expandingman/src/fastparquet/test-data/"
 _sparkparq() = joinpath(_fastparquet_test_dir(), "spark-date-empty-rg.parq")
 
 function wtf()
-    tbl = (A=1.0:5.0,)
+    tbl = (A=1.0:5.0, B=1:5, C=[1,missing,2,3,4,5])
     io = IOBuffer()
     fmd = Parquet2.writefile(io, tbl)
     fmd, take!(io)
