@@ -63,6 +63,39 @@ juliatype(::ParqInt64)::Type{Int64} = Int64
 struct ParqInt96 <: ParquetBitsType end
 juliatype(::ParqInt96) = UInt96
 
+# for inferring type from Meta.LogicalType
+function ParqInt(t::Meta.IntType)
+    if t.isSigned
+        if t.bitWidth == 8
+            ParqInt8()
+        elseif t.bitWidth == 16
+            ParqInt16()
+        elseif t.bitWidth == 32
+            ParqInt32()
+        elseif t.bitWidth == 64
+            ParqInt64()
+        elseif t.bitWidth == 96
+            ParqInt96()
+        else
+            throw(ArgumentError("got metadata describing integers with invalid bit width: $(t.bitWidth)"))
+        end
+    else
+        if t.bitWidth == 8
+            ParqUInt8()
+        elseif t.bitWidth == 16
+            ParqUInt16()
+        elseif t.bitWidth == 32
+            ParqUInt32()
+        elseif t.bitWidth == 64
+            ParqUInt64()
+        elseif t.bitWidth == 96
+            ParqUInt96()
+        else
+            throw(ArgumentError("got metadata describing integers with invalid bit width: $(t.bitWidth)"))
+        end
+    end
+end
+
 struct ParqFloat32 <: ParquetBitsType end
 juliatype(::ParqFloat32)::Type{Float32} = Float32
 
@@ -347,8 +380,8 @@ function _legacy_parqtype(s::Meta.SchemaElement)
     elseif t == 20
         ParqBSON()
     else
-        # can't identify so we handle best we can
-        ParqUnknown(parqbasetype(s), t)
+        # some types such as float don't have a logical or converted type
+        parqbasetype(s)
     end
 end
 
@@ -367,7 +400,9 @@ function parqtype(s::Meta.SchemaElement;
     end
     hasproperty(s, :logicalType) || return _legacy_parqtype(s)
     t = _thrift_extract_from_union(s.logicalType)
-    if t isa Meta.DecimalType
+    if t isa Meta.IntType
+        ParqInt(t)
+    elseif t isa Meta.DecimalType
         ParqDecimal(t)
     elseif t isa Meta.StringType
         ParqString()
@@ -386,7 +421,8 @@ function parqtype(s::Meta.SchemaElement;
     elseif t isa Meta.MapType
         ParqMap()
     else
-        ParqUnknown(parqbasetype(s))
+        # some types such as floats don't have a logicalType
+        parqbasetype(s)
     end
 end
 

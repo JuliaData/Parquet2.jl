@@ -419,8 +419,18 @@ function writecolumn(io::IO, path::AbstractString, name::AbstractString, v::Abst
     o
 end
 
+function _validate_table(tbl::Tables.Columns)
+    ℓ = length(first(tbl))
+    for (k, v) ∈ pairs(tbl)
+        if length(v) ≠ ℓ
+            throw(ArgumentError("table is invalid; column $k has inconsistent length"))
+        end
+    end
+end
+
 function writerowgroup(io::IO, path::AbstractString, tbl)
     tbl = Tables.Columns(Tables.columns(tbl))
+    _validate_table(tbl)
     sch = Tables.schema(tbl)
     nrows = length(first(tbl))
     cols = Vector{Meta.Column}(undef, length(tbl))
