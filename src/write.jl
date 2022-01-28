@@ -344,7 +344,7 @@ end
 function writedeflevels!(pw::PageWriter)
     if pw.has_null
         m = maxdeflevel(pw)
-        pw.nbytes_def_levels += encodehybrid_bitpacked(pw.buffer, ismissing.(pw.data), bitwidth(m))
+        pw.nbytes_def_levels += encodehybrid_bitpacked(pw.buffer, .!ismissing.(pw.data), bitwidth(m))
     else
         pw.nbytes_def_levels = 0
     end
@@ -423,7 +423,7 @@ function _validate_table(tbl::Tables.Columns)
     ℓ = length(first(tbl))
     for (k, v) ∈ pairs(tbl)
         if length(v) ≠ ℓ
-            throw(ArgumentError("table is invalid; column $k has inconsistent length"))
+            throw(ArgumentError("table is invalid; column \"$k\" has inconsistent length"))
         end
     end
 end

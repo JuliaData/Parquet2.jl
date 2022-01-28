@@ -16,9 +16,12 @@ _fastparquet_test_dir() = "/home/expandingman/src/fastparquet/test-data/"
 
 _sparkparq() = joinpath(_fastparquet_test_dir(), "spark-date-empty-rg.parq")
 
+#FUCK: we are now reading this ok but pyarrow segfaults now and fastparquet is MIA
+#... going to have to write equivalent table with pyarrow and compare binary
+
 function wtf()
     tbl = (A=1.0:5.0, B=1:5, C=[1,missing,3,4,5])
-    #io = IOBuffer()
-    #fmd = Parquet2.writefile(io, tbl)
-    #fmd, take!(io)
+    io = IOBuffer()
+    fmd = Parquet2.writefile(io, tbl)
+    fmd, take!(io)
 end

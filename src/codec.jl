@@ -319,17 +319,12 @@ function encodehybrid_bitpacked(io::IO, v::AbstractVector, w::Integer=bitwidth(m
                                 write_preface::Bool=true, additional_bytes::Integer=0)
     # first write total number of bytes
     nbytes = cld(w*length(v), 8)
-    nbytes += n_padding_bytes(nbytes)  # need to take padding into account
     h = leb128encode(UInt(cld(length(v), 8) << 1) | 1)
     nbytes += additional_bytes
     k = 0
     write_preface && (k += write(io, UInt32(nbytes + length(h))))
     k′ = write(io, h)
     k′ += bitpack(io, v, w)
-    # write padding
-    for z ∈ 1:n_padding_bytes(k′)
-        k′ += write(io, 0x00)
-    end
     k + k′
 end
 
