@@ -21,10 +21,10 @@ function pandas_compat_col(k, v)
         # only supporting these for ints right now
         any(ismissing, v) && (v = replace(v, missing=>nothing))
         pandas.Series(v, dtype="category")
+    elseif nonmissingtype(eltype(v)) <: Integer
+        pandas.Series(replace(v, missing=>nothing), dtype="Int64")
     elseif any(ismissing, v)
         pandas.Series(replace(v, missing=>nothing))
-    elseif occursin("ints", string(k)) && any(ismissing, v)
-        pandas.Series(replace(v, missing=>nothing), dtype="Int64")
     else
         v
     end
@@ -47,18 +47,18 @@ end
 
 function save_standard_test_pyarrow(df=to_pandas(standard_test_table()))
     pyarrowq.write_table(pyarrow.Table.from_pandas(df), testfilename(:std_pyarrow), row_group_size=df.shape[1]÷2,
-                         version="2.0")
+                         version="2.6")
 end
 
 function save_random_test_pyarrow(df=to_pandas(random_test_table()))
     pyarrowq.write_table(pyarrow.Table.from_pandas(df), testfilename(:rand_pyarrow), row_group_size=df.shape[1]÷2,
-                         version="2.0")
+                         version="2.6")
 end
 
 function save_extra_types_fastparquet()
     df = pandas.DataFrame()
     set!(df, "jsons", make_json_dicts(5))
-    set!(df, "bsons", make_json_dicts(5))
+    #set!(df, "bsons", make_json_dicts(5))  # fastparquet seems to have dropped BSON
     set!(df, "jvm_timestamps", [DateTime(2022,3,8) + Day(i) + Minute(1) for i ∈ 0:4])
     set!(df, "fixed_strings", ["a", "ab", "abc", "abcd", "abcde"])
     set!(df, "bools", [false, true, true, false, true])
@@ -112,15 +112,15 @@ end
 
 function save_compressed_pyarrow(tbl=random_test_table())
     df = to_pandas(tbl)
-    pyarrowq.write_table(pyarrow.Table.from_pandas(df), testfilename(:compressed_pyarrow), version="2.0",
+    pyarrowq.write_table(pyarrow.Table.from_pandas(df), testfilename(:compressed_pyarrow), version="2.6",
                          compression=_compression_arg(tbl),
                         )
 end
 
-
+# note that we are not currently generating the table "simple_spark" since we copy it from fastparquet
 function save_all()
-    isdir("data") && rm("data", recursive=true, force=true)
-    mkdir("data")
+    #isdir("data") && rm("data", recursive=true, force=true)
+    isdir("data") || mkdir("data")
     save_standard_test_fastparquet()
     save_standard_test_pyarrow()
     save_random_test_fastparquet()
@@ -131,7 +131,6 @@ function save_all()
     save_compressed_fastparquet()
     save_compressed_pyarrow()
 end
-
 
 pyload(file::Symbol; kw...) = fastparquet.ParquetFile(testfilename(file); kw...).to_pandas()
 

@@ -63,7 +63,6 @@ end
         tbl = Tables.Columns(ds)
         dct = make_json_dicts(1)[1]
         @test all(==(dct), tbl.jsons)
-        @test all(==(dct), tbl.bsons)
         @test tbl.jvm_timestamps == [DateTime(2022,3,8) + Day(i) + Minute(1) for i ∈ 0:4]
         # note that fastparquet outputs these not as strings but arrays
         vs = [b"a\0\0\0\0", b"ab\0\0\0", b"abc\0\0", b"abcd\0", b"abcde"]
