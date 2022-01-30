@@ -1,0 +1,21 @@
+[tool.poetry]
+name = "pyenv"
+version = "0.1.0"
+description = ""
+authors = ["Expanding Man <savastio@protonmail.com>"]
+
+[tool.poetry.dependencies]
+python = "^3.10"
+pandas = "^1.4.0"
+pyarrow = "^6.0.1"
+fsspec = "^2022.1.0"
+cramjam = "^2.5.0"
+ipdb = "^0.13.9"
+fastparquet = {path = "fastparquet", develop=true}
+
+[tool.poetry.dev-dependencies]
+pytest = "^5.2"
+
+[build-system]
+requires = ["poetry-core>=1.0.0"]
+build-backend = "poetry.core.masonry.api"

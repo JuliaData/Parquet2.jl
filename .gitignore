@@ -1,4 +1,6 @@
 /Manifest.toml
 /docs/build/
 /test/data/ignore
+/test/pyenv/fastparquet/
+poetry.lock
 .minio.sys

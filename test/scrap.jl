@@ -33,13 +33,13 @@ function testbuffer(tbl=test_table())
     take!(io)
 end
 
-function wtf()
-    tbl = (A=1.0:5.0, B=1:5, C=[1,missing,3,4,5])
-    io = IOBuffer()
-    fmd = Parquet2.writefile(io, tbl)
-    fmd, take!(io)
+function fastparquetfile(v::AbstractVector{UInt8}; kw...)
+    mktemp() do path, io
+        write(io, v)
+        close(io)
+        fastparquet.ParquetFile(path; kw...).to_pandas()
+    end
 end
-
 
 function setup()
     quote
