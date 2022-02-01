@@ -18,10 +18,12 @@ _sparkparq() = joinpath(_fastparquet_test_dir(), "spark-date-empty-rg.parq")
 
 test_table() = (A=1.0:5.0, B=1:5, C=[1,missing,3,4,5])
 
-function pyarrow_testbuffer(tbl=test_table())
+function py_testbuffer(tbl=test_table())
     df = to_pandas(tbl)
+    tmp = mktemp()
     mktemp() do path, io
-        fastparquet.write(path, df)
+        #fastparquet.write(path, df)
+        pyarrowq.write_table(pyarrow.Table.from_pandas(df), path; use_dictionary=false)
         seekstart(io)
         read(io)
     end
@@ -43,7 +45,7 @@ end
 
 function setup()
     quote
-        pyv = pyarrow_testbuffer()
+        pyv = py_testbuffer()
         v = testbuffer()
 
         pyds = Dataset(pyv)
@@ -59,9 +61,10 @@ function setup()
 end
 
 
-#FUCK: we are now reading this ok but pyarrow segfaults now and fastparquet is MIA
-
-# can't find the difference... for the third column, my buffer is 38 bytes and theres is 48...
-# neither of these looks like 8 byte padding...
-# possible that whatever is fucking up the metadata is causing pyarrow to segfault
+#FUCK: gave up on DataPageHeaderV2 because fastparquet implementation seems screwed up and I can't
+#debug it
+#
+#fastparquet now seems to be working with nullables but pyarrow gives bogus output.
+#
+#*problem must be with metadata*; can verify we have exactly the same page buffer as pyarrow
 

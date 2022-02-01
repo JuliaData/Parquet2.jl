@@ -276,6 +276,22 @@ function Meta.DataPageHeaderV2(v::AbstractVector, enc::Symbol;
     o
 end
 
+function Meta.DataPageHeader(v::AbstractVector, enc::Symbol;
+                             compute_statistics::Bool=false,
+                             is_compressed::Bool=false,
+                            )
+    o = Meta.DataPageHeader(;num_values=length(v),
+                            encoding=thriftenumcode(Meta.Encoding, enc),
+                            definition_level_encoding=thriftenumcode(Meta.Encoding, :bit_packed),
+                            repetition_level_encoding=thriftenumcode(Meta.Encoding, :bit_packed),
+                           )
+    if compute_statistics
+        n_nulls = count(ismissing, v)
+        o.statistics = Meta.Statistics(v; n_nulls)
+    end
+    o
+end
+
 function Meta.DictionaryPageHeader(v::AbstractVector, enc::Symbol; is_sorted::Bool=false)
     Meta.DictionaryPageHeader(;num_values=length(v), encoding=thriftenumcode(enc), is_sorted)
 end
@@ -319,13 +335,24 @@ function Meta.DataPageHeaderV2(pw::PageWriter)
                          )
 end
 
+#TODO: I give up using v2... for one, the fastparquet implementation of reading it looks broken
+#(assuming I'm reading the spec right).  I can't manage to validate it right now, I don't think
+#fastparquet is actually testing it
+function Meta.DataPageHeader(pw::PageWriter)
+    Meta.DataPageHeader(pw.data, encoding(pw);
+                        compute_statistics=pw.compute_statistics,
+                        is_compressed=(pw.compress ≠ identity),
+                       )
+end
+
 #FIX: right now this only handles plain encoding for non-dict!!!
 function Meta.PageHeader(pw::PageWriter)
-    o = Meta.PageHeader(;_type=thriftenumcode(Meta.PageType, :data_page_v2),
+    o = Meta.PageHeader(;_type=thriftenumcode(Meta.PageType, :data_page),#:data_page_v2),
                         uncompressed_page_size=pw.nbytes_uncompressed,
                         compressed_page_size=pw.nbytes_compressed,
                        )
-    o.data_page_header_v2 = Meta.DataPageHeaderV2(pw)
+    #o.data_page_header_v2 = Meta.DataPageHeaderV2(pw)
+    o.data_page_header = Meta.DataPageHeader(pw)
     o
 end
 
@@ -342,8 +369,10 @@ end
 #FUCK: we are still writing corrupt nullable columns
 
 function writedeflevels!(pw::PageWriter)
+    pw.nbytes_def_levels = 0
     if pw.has_null
         m = maxdeflevel(pw)
+        # the -4 is from the Int32 prefix giving the total number of bytes
         pw.nbytes_def_levels += encodehybrid_bitpacked(pw.buffer, .!ismissing.(pw.data), bitwidth(m))
     else
         pw.nbytes_def_levels = 0

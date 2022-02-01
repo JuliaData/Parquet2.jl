@@ -322,7 +322,7 @@ function encodehybrid_bitpacked(io::IO, v::AbstractVector, w::Integer=bitwidth(m
     h = leb128encode(UInt(cld(length(v), 8) << 1) | 1)
     nbytes += additional_bytes
     k = 0
-    write_preface && (k += write(io, UInt32(nbytes + length(h))))
+    write_preface && (k = write(io, UInt32(nbytes + length(h))))
     k′ = write(io, h)
     k′ += bitpack(io, v, w)
     k + k′
