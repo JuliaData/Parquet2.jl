@@ -56,6 +56,30 @@ function thriftgetenum(t, x, s, d::Symbol)
 end
 
 """
+    thriftshow([io=stdout,] x)
+
+Display a thrift object.
+"""
+function thriftshow(io::IO, x)
+    print(io, typeof(x), "(")
+    for ϕ ∈ propertynames(x)
+        v = thriftget(x, ϕ, nothing)
+        isnothing(v) && continue
+        print(io, "\n\t")
+        print(io, ϕ, " => ")
+        if v isa Thrift.TMsg
+            print(io, typeof(v), "(…)")
+        elseif v isa AbstractVector{<:Thrift.TMsg}
+            print(io, "[", eltype(v), "(…)", ", ...]")
+        else
+            show(io, v)
+        end
+    end
+    print(io, "\n)")
+end
+thriftshow(x) = thriftshow(stdout, x)
+
+"""
     thriftenumcode(t, s::Symbol)
 
 Get the integer code corresponding to member `s` of thrift enum type `t`.
@@ -68,7 +92,6 @@ function _try_json_parse(str::AbstractString)
         JSON3.read(str, Dict{String,Any})
     catch e
         e isa ArgumentError || rethrow(e)
-        str
     end
 end
 
