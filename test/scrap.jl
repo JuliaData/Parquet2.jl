@@ -1,4 +1,5 @@
 using Parquet2, Tables, FilePathsBase, FastParquet
+const Meta = Parquet2.Meta
 using TableOperations; const TO = TableOperations
 using QuickMenus
 
@@ -8,7 +9,7 @@ using Parquet2: loadbits, load
 using Parquet2: Fetcher, VectorFetcher
 using Parquet2: nrowgroups
 
-using Parquet2: bitpack, BitUnpackVector
+using Parquet2: thriftshow
 
 includet("genparquet.jl")
 
@@ -43,17 +44,28 @@ function fastparquetfile(v::AbstractVector{UInt8}; kw...)
     end
 end
 
+# for metadata comparisons...
+
+function get_column_meta(ds::Dataset)
+    ds.meta_orig.row_groups[1].columns[3]
+end
+function get_schema_node(ds::Dataset)
+    ds.meta_orig.schema[4]
+end
+
 function setup()
     quote
         pyv = py_testbuffer()
         v = testbuffer()
 
         pyds = Dataset(pyv)
+        pymeta = pyds.meta_orig
         pyrg = pyds[1]
         pyc = pyrg[3]
         pypl = pyc[1]
 
         ds = Dataset(v)
+        meta = ds.meta_orig
         rg = ds[1]
         c = rg[3]
         pl = c[1]
