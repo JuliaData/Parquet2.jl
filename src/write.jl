@@ -282,8 +282,10 @@ function Meta.DataPageHeader(v::AbstractVector, enc::Symbol;
                             )
     o = Meta.DataPageHeader(;num_values=length(v),
                             encoding=thriftenumcode(Meta.Encoding, enc),
-                            definition_level_encoding=thriftenumcode(Meta.Encoding, :bit_packed),
-                            repetition_level_encoding=thriftenumcode(Meta.Encoding, :bit_packed),
+                            # pyarrow is very opinionated that the "hybrid" encoding we use is
+                            # referred to as rle, *not* bitpacked
+                            definition_level_encoding=thriftenumcode(Meta.Encoding, :rle),
+                            repetition_level_encoding=thriftenumcode(Meta.Encoding, :rle),
                            )
     if compute_statistics
         n_nulls = count(ismissing, v)
@@ -431,8 +433,10 @@ function writecolumn(io::IO, path::AbstractString, name::AbstractString, v::Abst
     pw = PageWriter(parqtype(enctype), v, enc; compress=getcompressor(compression_codec), compute_statistics)
     p₀ = position(io)  # position before anything at all is written
     n = write(io, pw)
+    encs = [thriftenumcode(Meta.Encoding, enc)]
+    pw.has_null && push!(encs, thriftenumcode(Meta.Encoding, :rle))
     md = Meta.ColumnMetaData(;_type=thrift_base_type(enctype),
-                             encodings=[thriftenumcode(Meta.Encoding, enc)],
+                             encodings=encs,
                              path_in_schema=[name],
                              codec=thrift_codec_code(compression_codec),
                              num_values=length(v),

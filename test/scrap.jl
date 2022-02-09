@@ -1,7 +1,7 @@
 using Parquet2, Tables, FilePathsBase, FastParquet
 const Meta = Parquet2.Meta
 using TableOperations; const TO = TableOperations
-using QuickMenus
+using QuickMenus, PrettyPrinting
 
 using Parquet2: Dataset, SchemaNode, PageIterator, Column, Page, PageLoader, RowGroup
 using Parquet2: leb128encode, leb128decode
@@ -24,7 +24,7 @@ function py_testbuffer(tbl=test_table())
     tmp = mktemp()
     mktemp() do path, io
         #fastparquet.write(path, df)
-        pyarrowq.write_table(pyarrow.Table.from_pandas(df), path; use_dictionary=false)
+        pyarrowq.write_table(pyarrow.Table.from_pandas(df), path; use_dictionary=false, compression="none")
         seekstart(io)
         read(io)
     end
@@ -52,6 +52,11 @@ end
 function get_schema_node(ds::Dataset)
     ds.meta_orig.schema[4]
 end
+function get_page(ds::Dataset)
+    c = ds[1][3]
+    pgs = collect(Parquet2.pages(c))
+    only(pgs)
+end
 
 function setup()
     quote
@@ -60,15 +65,15 @@ function setup()
 
         pyds = Dataset(pyv)
         pymeta = pyds.meta_orig
-        pyrg = pyds[1]
-        pyc = pyrg[3]
-        pypl = pyc[1]
+        pyc = get_column_meta(pyds)
+        pyn = get_schema_node(pyds)
+        pyp = get_page(pyds)
 
         ds = Dataset(v)
         meta = ds.meta_orig
-        rg = ds[1]
-        c = rg[3]
-        pl = c[1]
+        c = get_column_meta(ds)
+        n = get_schema_node(ds)
+        p = get_page(ds)
     end
 end
 
