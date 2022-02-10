@@ -17,7 +17,12 @@ _fastparquet_test_dir() = "/home/expandingman/src/fastparquet/test-data/"
 
 _sparkparq() = joinpath(_fastparquet_test_dir(), "spark-date-empty-rg.parq")
 
-test_table() = (A=1.0:5.0, B=1:5, C=[1,missing,3,4,5])
+test_table() = (A=1.0:5.0,
+                B=1:5,
+                C=[1,missing,3,4,5],
+                D=["", "a", "ab", "abc", "abcd"],
+                E=["", "a", missing, "abc", "abcd"],
+               )
 
 function py_testbuffer(tbl=test_table())
     df = to_pandas(tbl)
@@ -47,13 +52,13 @@ end
 # for metadata comparisons...
 
 function get_column_meta(ds::Dataset)
-    ds.meta_orig.row_groups[1].columns[3]
+    ds.meta_orig.row_groups[1].columns[4]
 end
 function get_schema_node(ds::Dataset)
-    ds.meta_orig.schema[4]
+    ds.meta_orig.schema[5]
 end
 function get_page(ds::Dataset)
-    c = ds[1][3]
+    c = ds[1][4]
     pgs = collect(Parquet2.pages(c))
     only(pgs)
 end
@@ -76,12 +81,4 @@ function setup()
         p = get_page(ds)
     end
 end
-
-
-#FUCK: gave up on DataPageHeaderV2 because fastparquet implementation seems screwed up and I can't
-#debug it
-#
-#fastparquet now seems to be working with nullables but pyarrow gives bogus output.
-#
-#*problem must be with metadata*; can verify we have exactly the same page buffer as pyarrow
 

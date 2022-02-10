@@ -1,8 +1,8 @@
 
 # a reverse lookup, we can get this by looking at Metadata.thrift
 const THRIFT_BASE_TYPES = Dict(Bool=>0, Int32=>1, Int64=>2, #Int96=>3,
-                               Float32=>4, Float64=>5, Vector{UInt8}=>7,
-                               (SVector{N,UInt8} where {N})=>8,
+                               Float32=>4, Float64=>5, Vector{UInt8}=>6,
+                               (SVector{N,UInt8} where {N})=>7,
                               )
 
 thrift_base_type(t::Type) = THRIFT_BASE_TYPES[t]
@@ -368,8 +368,6 @@ function writereplevels!(pw::PageWriter)
     pw
 end
 
-#FUCK: we are still writing corrupt nullable columns
-
 function writedeflevels!(pw::PageWriter)
     pw.nbytes_def_levels = 0
     if pw.has_null
@@ -382,11 +380,16 @@ function writedeflevels!(pw::PageWriter)
     pw
 end
 
+writebitsplain(io::IO, ::ParquetBitsType, x) = write(io, x)
+function writebitsplain(io::IO, ::ParqByteArray, x::AbstractVector{UInt8})
+    write(io, Int32(length(x))) + write(io, x)
+end
+writebitsplain(io::IO, t::ParqByteArray, x::AbstractString) = writebitsplain(io, t, codeunits(x))
+
 function writebitsplain!(pw::PageWriter)
     pw.nbytes_uncompressed = 0
-    #TODO: we don't need padding do we?
     for x ∈ skipmissing(pw.data)
-        pw.nbytes_uncompressed += write(pw.buffer, x)
+        pw.nbytes_uncompressed += writebitsplain(pw.buffer, pw.type, x)
     end
     pw
 end
