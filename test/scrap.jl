@@ -37,7 +37,7 @@ end
 
 function testbuffer(tbl=test_table())
     io = IOBuffer()
-    fmd = Parquet2.writefile(io, tbl)
+    fmd = Parquet2.writefile(io, tbl; compression_codec=:snappy)
     take!(io)
 end
 

@@ -410,10 +410,11 @@ function writebits!(pw::PageWriter)
     pw
 end
 
-#TODO: this looks like it's working but I haven't been able to validate it yet
 function Base.write(io::IO, pw::PageWriter)
     pw.buffer_complete || error("tried to write a page buffer that wasn't constructed yet")
-    buf = pw.compress(take!(pw.buffer))
+    buf = take!(pw.buffer)
+    pw.nbytes_uncompressed = length(buf)
+    buf = pw.compress(buf)
     pw.nbytes_compressed = length(buf)
     h = Meta.PageHeader(pw)
     nw = writethrift(io, h)
@@ -443,14 +444,12 @@ function writecolumn(io::IO, path::AbstractString, name::AbstractString, v::Abst
                              path_in_schema=[name],
                              codec=thrift_codec_code(compression_codec),
                              num_values=length(v),
-                             total_uncompressed_size=n,
+                             total_uncompressed_size=(n - pw.nbytes_compressed + pw.nbytes_uncompressed),
                              total_compressed_size=n,
                              key_value_metadata=pack_thrift_metadata(metadata),
                              data_page_offset=p₀,
                             )
-    o = Meta.Column(;file_offset=p₀,
-                    meta_data=md,
-                   )
+    o = Meta.Column(;file_offset=p₀, meta_data=md)
     isempty(path) || (o.file_path = path)
     o
 end
@@ -464,7 +463,7 @@ function _validate_table(tbl::Tables.Columns)
     end
 end
 
-function writerowgroup(io::IO, path::AbstractString, tbl)
+function writerowgroup(io::IO, path::AbstractString, tbl; compression_codec::Symbol=:uncompressed)
     tbl = Tables.Columns(Tables.columns(tbl))
     _validate_table(tbl)
     sch = Tables.schema(tbl)
@@ -472,7 +471,7 @@ function writerowgroup(io::IO, path::AbstractString, tbl)
     cols = Vector{Meta.Column}(undef, length(tbl))
     p₀ = position(io)
     for (i, name) ∈ enumerate(sch.names)
-        cols[i] = writecolumn(io, path, string(name), tbl[name])
+        cols[i] = writecolumn(io, path, string(name), tbl[name]; compression_codec)
     end
     Meta.RowGroup(;columns=cols, num_rows=nrows, total_byte_size=position(io)-p₀)
 end
@@ -481,11 +480,12 @@ writerowgroup(io::IO, tbl) = writerowgroup(io, "", tbl)
 # write file with arbitrary table iterator
 function writefile(io::IO, path::AbstractString, tbl;
                    metadata::AbstractDict=Dict(),
+                   compression_codec::Symbol=:uncompressed,
                   )
     write(io, MAGIC)
     rg = Vector{Meta.RowGroup}()
     for stbl ∈ Tables.partitions(tbl)
-        push!(rg, writerowgroup(io, path, stbl))
+        push!(rg, writerowgroup(io, path, stbl; compression_codec))
     end
     fmd = Meta.FileMetaData(tbl, rg; metadata)
     ml = writethrift(io, fmd)

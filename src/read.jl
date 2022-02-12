@@ -212,7 +212,7 @@ are already stored as `AbstractVector`s in the schema, so this function is used 
 for `Column` and `AbstractVector` objects.
 """
 function load(c::Column)
-    #NOTE: the following is needed if we don't support nested types in order to not error
+    # ignore unsupported nested column types
     if c.type isa Union{ParqTree,ParqMap,ParqList}
         @warn("column \"$(name(c))\" is nested and not supported by Parquet2.jl")
         return Fill(juliatype(c)(), nvalues(c))

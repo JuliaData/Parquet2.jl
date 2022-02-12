@@ -27,7 +27,6 @@ getcompressor(::Type{s}) where {s} = throw(ArgumentError("unknown compression co
 getdecompressor(::Type{s}) where {s} = throw(ArgumentError("unknown compression codec $s"))
 
 getcompressor(::Type{Val{:uncompressed}}) = identity
-
 getdecompressor(::Type{Val{:uncompressed}}) = identity
 
 getcompressor(::Type{Val{:snappy}}) = Snappy.compress ∘ Vector
