@@ -17,11 +17,16 @@ _fastparquet_test_dir() = "/home/expandingman/src/fastparquet/test-data/"
 
 _sparkparq() = joinpath(_fastparquet_test_dir(), "spark-date-empty-rg.parq")
 
-test_table() = (A=1.0:5.0,
-                B=1:5,
-                C=[1,missing,3,4,5],
-                D=["", "a", "ab", "abc", "abcd"],
-                E=["", "a", missing, "abc", "abcd"],
+test_table() = (floats=1.0:5.0,
+                ints=1:5,
+                ints_missing=[1,missing,3,4,5],
+                strings=["", "a", "ab", "abc", "abcd"],
+                strings_missing=["", "a", missing, "abc", "abcd"],
+                timestamps=DateTime(1970,1,1) .+ Minute.(1:5),
+                timestamps_missing=[DateTime(2001,1,1),missing,DateTime(2001,3,1),DateTime(2001,4,1),DateTime(2001,5,1)],
+                dates=Date(1939,1,1) .+ Day.(1:5),
+                dates_missing=[Date(1993,1,1),missing,Date(1993,1,3),Date(1993,1,4),Date(1993,1,5)],
+                missings=fill(missing, 5),
                )
 
 function py_testbuffer(tbl=test_table())

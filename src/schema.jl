@@ -233,6 +233,9 @@ function parqtype(t::Type;
                   decimal_scale::Integer=0, decimal_precision::Integer=3,
                   bson::Bool=false,
                  )
+    # without this, if somehow a Union{} gets through we wind up with a Bool
+    t ≡ Union{} && throw(ArgumentError("provided type is Union{}, cannot determine parquet type"))
+    t ≡ Missing && return ParqMissing()
     t = nonmissingtype(t)
     if t <: Bool
         ParqBool()
@@ -284,8 +287,6 @@ function parqtype(t::Type;
         ParqJSON()
     elseif t <: UUID
         ParqUUID()
-    elseif t <: Missing
-        ParqMissing()
     else
         throw(ArgumentError("type $t does not have a corresponding parquet type"))
     end

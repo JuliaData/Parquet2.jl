@@ -101,6 +101,8 @@ function encodedtype(t::ParquetLogicalType)
         Vector{UInt8}
     elseif t isa ParqUUID
         SVector{16,UInt8}
+    elseif t isa ParqMissing
+        Int64  # this is just a placeholder, no values will be serialized
     else
         throw(ArgumentError("parquet type $t does not have a known encoded and may not be implemented"))
     end
@@ -205,8 +207,6 @@ function Meta.Statistics(s::ColumnStatistics)
     o
 end
 
-#FUCK: still can't figure out exactly what constructors I need, try writing it backward
-
 function Meta.ColumnMetaData(t::ParquetType, name::AbstractString, v::AbstractVector, enc::Symbol=:plain;
                              compute_stats::Bool=false,
                              data_page_offset::Integer, index_page_offset::Integer
@@ -299,8 +299,9 @@ function Meta.DictionaryPageHeader(v::AbstractVector, enc::Symbol; is_sorted::Bo
 end
 
 
-mutable struct PageWriter{𝒯<:ParquetBitsType,𝒱<:AbstractVector,𝒞}
+mutable struct PageWriter{𝒯<:ParquetType,𝒮<:ParquetBitsType,𝒱<:AbstractVector,𝒞}
     type::𝒯
+    basetype::𝒮
     data::𝒱
     buffer::IOBuffer
     compress::𝒞
@@ -315,17 +316,22 @@ mutable struct PageWriter{𝒯<:ParquetBitsType,𝒱<:AbstractVector,𝒞}
     buffer_complete::Bool
 end
 
-function PageWriter(t::ParquetBitsType, v::AbstractVector, enc::Symbol=:plain;
+function PageWriter(t::ParquetType, s::ParquetBitsType, v::AbstractVector, enc::Symbol=:plain;
                     compress=identity,
                     is_dict_pool::Bool=false,
                     compute_statistics::Bool=false,
                    )
     has_null = eltype(v) >: Missing
-    o = PageWriter{typeof(t),typeof(v),typeof(compress)}(t, v, IOBuffer(), compress, enc, is_dict_pool, has_null,
-                                                         compute_statistics,
-                                                         -1, -1, -1, -1, false)
+    o = PageWriter{typeof(t),typeof(s),typeof(v),typeof(compress)}(t, s, v, IOBuffer(), compress, enc,
+                                                                   is_dict_pool, has_null,
+                                                                   compute_statistics,
+                                                                   -1, -1, -1, -1, false)
     writebits!(o)
     o
+end
+function PageWriter(t::ParquetType, v::AbstractVector, enc::Symbol=:plain; kw...)
+    s = encodedtype(t) |> parqtype
+    PageWriter(t, s, v, enc; kw...)
 end
 
 function Meta.DataPageHeaderV2(pw::PageWriter)
@@ -363,11 +369,21 @@ isdictpool(pw::PageWriter) = pw.is_dict_pool
 nvalues(pw::PageWriter) = length(pw.data)
 maxdeflevel(pw::PageWriter) = maxdeflevel(pw.data)
 
+"""
+    writereplevels!(pw::PageWriter)
+
+Write repetition levels to the intermediate buffer.
+"""
 function writereplevels!(pw::PageWriter)
     pw.nbytes_rep_levels = 0
     pw
 end
 
+"""
+    writedeflevels!(pw::PageWriter)
+
+Write definition levesl to the intermediate buffer.
+"""
 function writedeflevels!(pw::PageWriter)
     pw.nbytes_def_levels = 0
     if pw.has_null
@@ -380,16 +396,32 @@ function writedeflevels!(pw::PageWriter)
     pw
 end
 
-writebitsplain(io::IO, ::ParquetBitsType, x) = write(io, x)
-function writebitsplain(io::IO, ::ParqByteArray, x::AbstractVector{UInt8})
-    write(io, Int32(length(x))) + write(io, x)
+"""
+    encodevalue(t::ParquetType, s::ParquetBitsType, x)
+
+Encode the value `x` as a `t` using encoding type `s` as dictated by the parquet standard.
+"""
+encodevalue(::ParquetType, ::ParquetBitsType, x) = x
+encodevalue(::ParqString, ::ParqByteArray, x) = codeunits(x)
+encodevalue(pdt::ParqDateTime, ::ParqInt64, x::DateTime) = floor(Int, datetime2unix(x) * 10^(-pdt.exponent))
+encodevalue(pd::ParqDate, ::ParqInt32, x::Date) = Int32(Dates.value(x - Date(1970,1,1)))
+encodevalue(pt::ParqTime, ::ParqInt64, x::Time) = Int64(Dates.value(x - Time(0)))
+
+"""
+    writebitsplain(io, t::ParquetType, s::ParquetBitsType, x)
+
+Write the value `x` to `io` according to the parquet plain serialization scheme.
+"""
+writebitsplain(io::IO, t::ParquetType, s::ParquetBitsType, x) = write(io, encodevalue(t, s, x))
+function writebitsplain(io::IO, t::ParquetType, s::ParqByteArray, x)
+    ξ = encodevalue(t, s, x)
+    write(io, Int32(length(ξ))) + write(io, ξ)
 end
-writebitsplain(io::IO, t::ParqByteArray, x::AbstractString) = writebitsplain(io, t, codeunits(x))
 
 function writebitsplain!(pw::PageWriter)
     pw.nbytes_uncompressed = 0
     for x ∈ skipmissing(pw.data)
-        pw.nbytes_uncompressed += writebitsplain(pw.buffer, pw.type, x)
+        pw.nbytes_uncompressed += writebitsplain(pw.buffer, pw.type, pw.basetype, x)
     end
     pw
 end
@@ -434,7 +466,7 @@ function writecolumn(io::IO, path::AbstractString, name::AbstractString, v::Abst
     #TODO: this will need a bunch of extra stuff for different types of pages
     t = determine_type(v)
     enctype = encodedtype(t)
-    pw = PageWriter(parqtype(enctype), v, enc; compress=getcompressor(compression_codec), compute_statistics)
+    pw = PageWriter(t, parqtype(enctype), v, enc; compress=getcompressor(compression_codec), compute_statistics)
     p₀ = position(io)  # position before anything at all is written
     n = write(io, pw)
     encs = [thriftenumcode(Meta.Encoding, enc)]
