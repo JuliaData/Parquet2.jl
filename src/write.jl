@@ -16,20 +16,6 @@ function Meta.KeyValue(p::Pair)
     o
 end
 
-function Metadata.FileMetaData(sch::AbstractVector{<:Meta.SchemaElement}, nrows::Integer;
-                               metadata::AbstractDict=Dict{String,String}())
-    m = Meta.FileMetaData(
-                          version = 1,
-                          schema = sch,
-                          num_rows = nrows,
-                          row_groups = Meta.RowGroup[],
-                         )
-    if !isempty(metadata)
-        m.key_value_metadata = pack_thrift_metadata(metadata)
-    end
-    m
-end
-
 Meta.IntType(::Type{𝒯}) where {𝒯<:Signed} = Meta.IntType(bitWidth=8sizeof(𝒯), isSigned=true)
 Meta.IntType(::Type{𝒯}) where {𝒯<:Unsigned} = Meta.IntType(bitWidth=8sizeof(𝒯), isSigned=false)
 
@@ -246,8 +232,9 @@ function Meta.FileMetaData(sch::AbstractVector{Meta.SchemaElement}, rgs::Abstrac
                           created_by=_created_by_string(),
                          )
 end
-function Meta.FileMetaData(tbl, rgs::AbstractVector{Meta.RowGroup}; metadata::AbstractDict=Dict())
-    Meta.FileMetaData(thrift_schema(Tables.schema(tbl)), rgs, ntablerows(tbl); metadata)
+function Meta.FileMetaData(sch::Tables.Schema, nrows::Integer, rgs::AbstractVector{Meta.RowGroup};
+                           metadata::AbstractDict=Dict())
+    Meta.FileMetaData(thrift_schema(sch), rgs, nrows; metadata)
 end
 
 function Meta.Statistics(v::AbstractVector; n_nulls::Integer=count(ismissing, v))
@@ -495,34 +482,83 @@ function _validate_table(tbl::Tables.Columns)
     end
 end
 
-function writerowgroup(io::IO, path::AbstractString, tbl; compression_codec::Symbol=:uncompressed)
+
+"""
+    FileWriter
+
+Data structure holding metadata inferred during the process of writing a parquet file.
+
+A full table can be written with `writetable!`, for a more detailed example, see below.
+"""
+mutable struct FileWriter{ℐ<:IO,𝒮<:Tables.Schema}
+    io::ℐ
+    path::String
+    schema::𝒮
+    nrows::Int
+    row_groups::Vector{Meta.RowGroup}
+    options::WriteOptions
+    meta::Union{Nothing,Meta.FileMetaData}
+end
+
+_initialize!(fw::FileWriter) = (write(fw.io, MAGIC); fw)
+
+function FileWriter(io::IO, path::AbstractString, sch::Tables.Schema, nrows::Integer; kw...)
+    fw = FileWriter{typeof(io),typeof(sch)}(io, path, sch, nrows,
+                                            Vector{Meta.RowGroup}(),
+                                            WriteOptions(;kw...),
+                                            nothing)
+    _initialize!(fw)
+end
+FileWriter(io::IO, sch::Tables.Schema, nrows::Integer; kw...) = FileWriter(io, "", sch, nrows; kw...)
+FileWriter(io::IO, path::AbstractString, tbl; kw...) = FileWriter(io, path, Tables.schema(tbl), ntablerows(tbl); kw...)
+FileWriter(io::IO, tbl; kw...) = FileWriter(io, "", tbl; kw...)
+
+isfinalized(fw::FileWriter) = !isnothing(fw.meta)
+
+function writetable!(fw::FileWriter, tbl)
+    isfinalized(fw) && error("cannot write additional tables; file is already finalized")
     tbl = Tables.Columns(Tables.columns(tbl))
     _validate_table(tbl)
     sch = Tables.schema(tbl)
     nrows = length(first(tbl))
     cols = Vector{Meta.Column}(undef, length(tbl))
-    p₀ = position(io)
+    p₀ = position(fw.io)
     for (i, name) ∈ enumerate(sch.names)
-        cols[i] = writecolumn(io, path, string(name), tbl[name]; compression_codec)
+        cols[i] = writecolumn(fw.io, fw.path, string(name), tbl[name];
+                              compression_codec=getcolumnoption(fw.options, :compression_codec, :uncompressed),
+                              metadata=getcolumnoption(fw.options, :column_metadata, Dict{String,Any}()),
+                             )
     end
-    Meta.RowGroup(;columns=cols, num_rows=nrows, total_byte_size=position(io)-p₀)
+    push!(fw.row_groups, Meta.RowGroup(;columns=cols, num_rows=nrows, total_byte_size=position(fw.io)-p₀))
+    fw
 end
-writerowgroup(io::IO, tbl) = writerowgroup(io, "", tbl)
 
-# write file with arbitrary table iterator
-function writefile(io::IO, path::AbstractString, tbl;
-                   metadata::AbstractDict=Dict(),
-                   compression_codec::Symbol=:uncompressed,
-                  )
-    write(io, MAGIC)
-    rg = Vector{Meta.RowGroup}()
-    for stbl ∈ Tables.partitions(tbl)
-        push!(rg, writerowgroup(io, path, stbl; compression_codec))
-    end
-    fmd = Meta.FileMetaData(tbl, rg; metadata)
-    ml = writethrift(io, fmd)
-    write(io, Int32(ml))
-    write(io, MAGIC)
-    fmd
+function finalize!(fw::FileWriter)
+    isfinalized(fw) && error("file is already finalized; cannot be finalized again")
+    fw.meta = Meta.FileMetaData(fw.schema, fw.nrows, fw.row_groups; metadata=fw.options[:metadata])
+    ml = writethrift(fw.io, fw.meta)
+    write(fw.io, Int32(ml))
+    write(fw.io, MAGIC)
+    fw
 end
-writefile(io::IO, tbl; kw...) = writefile(io, "", tbl; kw...)
+
+function writeiterable!(fw::FileWriter, tbls)
+    for stbl ∈ tbls
+        writetable!(fw, stbl)
+    end
+    finalize!(fw)
+end
+
+writefile!(fw::FileWriter, tbl) = writeiterable!(fw, Tables.partitions(tbl))
+
+function writefile(io::IO, path::AbstractString, tbl; kw...)
+    fw = FileWriter(io, path, tbl; kw...)
+    writefile!(fw, tbl)
+end
+writefile(io::IO, path::AbstractPath, tbl; kw...) = writefile(io, string(path), tbl; kw...)
+writefile(io::IO, tbl; kw...) = writefile(io, "", tbl)
+writefile(path::Union{AbstractString,AbstractPath}, tbl; kw...) = open(io -> writefile(io, path, tbl; kw...), path)
+
+
+#TODO:
+# - how to easily select methods such as JSON vs BSON?

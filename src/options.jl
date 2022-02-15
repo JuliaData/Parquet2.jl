@@ -22,9 +22,26 @@ Base.length(opts::Options) = nfields(opts)
 Base.@kwdef struct ReadOptions <: Options
     support_legacy::Bool = true
     use_mmap::Bool = true
-    subset_length::Union{Integer,Nothing} = nothing
-    max_subsets::Integer = typemax(Int)
-    fetch_by_column::Integer = false
+    subset_length::Union{Int,Nothing} = nothing
+    max_subsets::Int = typemax(Int)
+    fetch_by_column::Bool = false
     preload::Bool = false
     load_initial::Union{Bool,Nothing} = nothing
+end
+
+Base.@kwdef struct WriteOptions <: Options
+    compression_codec = :uncompressed
+    metadata::Dict{String,Any} = Dict()
+    column_metadata::Dict{Symbol,Dict{String,Any}} = Dict()
+end
+
+function getcolumnoption(opts::WriteOptions, name::Symbol, default)
+    v = opts[name]
+    if v isa Union{Symbol,AbstractString}
+        v
+    elseif v isa Union{AbstractDict{Symbol},NamedTuple}
+        get(v, name, default)
+    elseif v isa AbstractDict{<:AbstractString}
+        get(v, string(name), default)
+    end
 end
