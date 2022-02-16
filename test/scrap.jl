@@ -27,6 +27,11 @@ test_table() = (floats=1.0:5.0,
                 dates=Date(1939,1,1) .+ Day.(1:5),
                 dates_missing=[Date(1993,1,1),missing,Date(1993,1,3),Date(1993,1,4),Date(1993,1,5)],
                 missings=fill(missing, 5),
+                jsons=[Dict("a"=>n, "b"=>n+1) for n ∈ 1:5],
+                jsons_missing=[Dict("a"=>1), missing, Dict("a"=>3), Dict("a"=>4), Dict("a"=>5)],
+                bsons=[Dict("a"=>n, "b"=>n+1) for n ∈ 1:5],
+                byte_arrays=Vector{UInt8}[[0,1], [1,2], [2,3], [3,4], [4,5]],
+                #uuids=UUID.(UInt128.(1:5)),
                )
 
 function py_testbuffer(tbl=test_table())
@@ -42,7 +47,9 @@ end
 
 function testbuffer(tbl=test_table())
     io = IOBuffer()
-    fmd = Parquet2.writefile(io, tbl; compression_codec=:snappy)
+    fmd = Parquet2.writefile(io, tbl;
+                             compression_codec=:snappy,
+                             bson_columns=[:bsons])
     take!(io)
 end
 
@@ -57,33 +64,35 @@ end
 # for metadata comparisons...
 
 function get_column_meta(ds::Dataset)
-    ds.meta_orig.row_groups[1].columns[4]
+    ds.meta_orig.row_groups[1].columns[1]
 end
 function get_schema_node(ds::Dataset)
-    ds.meta_orig.schema[5]
+    ds.meta_orig.schema[2]
 end
 function get_page(ds::Dataset)
-    c = ds[1][4]
+    c = ds[1][1]
     pgs = collect(Parquet2.pages(c))
     only(pgs)
 end
 
 function setup()
     quote
-        pyv = py_testbuffer()
+        #pyv = py_testbuffer()
         v = testbuffer()
 
-        pyds = Dataset(pyv)
-        pymeta = pyds.meta_orig
-        pyc = get_column_meta(pyds)
-        pyn = get_schema_node(pyds)
-        pyp = get_page(pyds)
+        #pyds = Dataset(pyv)
+        #pymeta = pyds.meta_orig
+        #pyc = get_column_meta(pyds)
+        #pyn = get_schema_node(pyds)
+        #pyp = get_page(pyds)
 
         ds = Dataset(v)
         meta = ds.meta_orig
-        c = get_column_meta(ds)
-        n = get_schema_node(ds)
-        p = get_page(ds)
+        #c = get_column_meta(ds)
+        #n = get_schema_node(ds)
+        #p = get_page(ds)
     end
 end
 
+
+#FIX: don't seem to be writing static arrays properly

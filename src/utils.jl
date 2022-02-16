@@ -197,6 +197,13 @@ function concat_integer(v::AbstractVector)
 end
 
 """
+    int2staticarray(x)
+
+Express the integer `x` as a static array.
+"""
+int2staticarray(x::Integer) = SVector(ntuple(n -> UInt8(0xff & (x >> 8(n - 1))), sizeof(x)))
+
+"""
     ntablerows(tbl)
 
 Return the number of rows in an object implementing the Tables.jl interface.

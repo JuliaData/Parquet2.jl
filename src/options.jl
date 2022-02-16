@@ -29,19 +29,50 @@ Base.@kwdef struct ReadOptions <: Options
     load_initial::Union{Bool,Nothing} = nothing
 end
 
-Base.@kwdef struct WriteOptions <: Options
-    compression_codec = :uncompressed
-    metadata::Dict{String,Any} = Dict()
-    column_metadata::Dict{Symbol,Dict{String,Any}} = Dict()
+#TODO: this will require detailed docs, not necessarily here
+struct WriteOptions <: Options
+    metadata::Dict{String,Any}
+    compression_codec::Function  # makecolumnfunction
+    column_metadata::Function  # makecolumnfunction
+    compute_statistics::Function  # makecolumnswitch
+    json_columns::Function  # makecolumnswitch
+    bson_columns::Function  # makecolumnswitch
 end
 
-function getcolumnoption(opts::WriteOptions, name::Symbol, default)
-    v = opts[name]
-    if v isa Union{Symbol,AbstractString}
-        v
-    elseif v isa Union{AbstractDict{Symbol},NamedTuple}
-        get(v, name, default)
-    elseif v isa AbstractDict{<:AbstractString}
-        get(v, string(name), default)
-    end
+makecolumnfunction(𝒻::Function, default) = 𝒻
+makecolumnfunction(s::Symbol, default) = (name, t) -> s
+makecolumnfunction(dct::AbstractDict{<:AbstractString}, default) = (name, t) -> get(dct, name, default)
+makecolumnfunction(dct::AbstractDict{Symbol}, default) = (name, t) -> get(dct, string(name), default)
+makecolumnfunction(nt::NamedTuple, default) = (name, t) -> get(nt, name, default)
+
+makecolumnswitch(b::Bool) = (name, x) -> b
+makecolumnswitch(𝒻::Function) = 𝒻
+makecolumnswitch(s::AbstractSet{<:AbstractString}) = (name, x) -> name ∈ s
+makecolumnswitch(s::AbstractSet{Symbol}) = makecolumnswitch(Set(string.(collect(s))))
+makecolumnswitch(v::AbstractVector) = makecolumnswitch(Set(v))
+
+function default_json_switch(name::AbstractString, t::Type)
+    (t <: AbstractDict) || (t <: AbstractVector && !(t <: AbstractVector{UInt8}))
 end
+
+function _makecolumnfunction(kw, name::Symbol, default)
+    o = get(kw, name, default)
+    makecolumnfunction(o, default)
+end
+
+function _makecolumnswitch(kw, name::Symbol, default)
+    o = get(kw, name, nothing)
+    isnothing(o) && return default
+    makecolumnswitch(o)
+end
+
+function WriteOptions(;kw...)
+    WriteOptions(Dict(),
+                 _makecolumnfunction(kw, :compression_codec, :uncompressed),
+                 _makecolumnfunction(kw, :column_metadata, Dict{String,Any}()),
+                 _makecolumnswitch(kw, :compute_statistics, (name, x) -> false),
+                 _makecolumnswitch(kw, :json_columns, default_json_switch),
+                 _makecolumnswitch(kw, :bson_columns, (name, x) -> false),
+                )
+end
+

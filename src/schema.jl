@@ -421,6 +421,10 @@ function parqtype(s::Meta.SchemaElement;
         ParqList()  # not implemented
     elseif t isa Meta.MapType
         ParqMap()
+    elseif t isa Meta.JsonType
+        ParqJSON()
+    elseif t isa Meta.BsonType
+        ParqBSON()
     else
         # some types such as floats don't have a logicalType
         parqbasetype(s)

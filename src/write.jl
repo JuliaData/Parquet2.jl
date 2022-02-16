@@ -133,9 +133,7 @@ end
 function Meta.SchemaElement(name::AbstractString, t::ParqFloat64, hasnulls::Bool=false)
     Meta.SchemaElement(name, t, hasnulls; type_length=64)
 end
-function Meta.SchemaElement(name::AbstractString, t::ParqByteArray, hasnulls::Bool=false)
-    Meta.SchemaElement(name, t, hasnulls)
-end
+# ParqByteArrays should fall back to method above
 function Meta.SchemaElement(name::AbstractString, t::ParqFixedByteArray{N}, hasnulls::Bool=false) where {N}
     Meta.SchemaElement(name, t, hasnulls; type_length=N)
 end
@@ -203,25 +201,17 @@ function Meta.ColumnMetaData(t::ParquetType, name::AbstractString, v::AbstractVe
                            )
 end
 
-"""
-    thrift_schema([𝒻,] sch::Tables.Schema)
-
-Create a thrift schema object (`Vector{Meta.SchemaElement}`) from a Tables.jl schema.  The function `𝒻` should
-return a `ParquetType` given each (non-missing) Julia element type from the schema.
-"""
-function thrift_schema(𝒻, sch::Tables.Schema)
-    m = length(sch.types)
+function thrift_schema(types::AbstractDict, nulls::AbstractSet)
+    m = length(types)
     o = Vector{Meta.SchemaElement}(undef, m+1)
     idx = 1
     o[idx] = thrift_root_schema_element(m)
-    for (n, t) ∈ zip(sch.names, sch.types)
+    for (n, t) ∈ types
         idx += 1
-        hasnulls = t >: Missing
-        o[idx] = Meta.SchemaElement(string(n), 𝒻(t), hasnulls)
+        o[idx] = Meta.SchemaElement(n, t, n ∈ nulls)
     end
     o
 end
-thrift_schema(sch::Tables.Schema) = thrift_schema(parqtype, sch)
 
 _created_by_string() = "Parquet2.jl"
 
@@ -231,10 +221,13 @@ function Meta.FileMetaData(sch::AbstractVector{Meta.SchemaElement}, rgs::Abstrac
                           key_value_metadata=pack_thrift_metadata(metadata),
                           created_by=_created_by_string(),
                          )
+    # leave the field null unless provided metadata is non-empty
+    isempty(metadata) || (o.key_value_metadata = pack_thrift_metadata(metadata))
+    o
 end
-function Meta.FileMetaData(sch::Tables.Schema, nrows::Integer, rgs::AbstractVector{Meta.RowGroup};
+function Meta.FileMetaData(types::AbstractDict, nulls::AbstractSet, nrows::Integer, rgs::AbstractVector{Meta.RowGroup};
                            metadata::AbstractDict=Dict())
-    Meta.FileMetaData(thrift_schema(sch), rgs, nrows; metadata)
+    Meta.FileMetaData(thrift_schema(types, nulls), rgs, nrows; metadata)
 end
 
 function Meta.Statistics(v::AbstractVector; n_nulls::Integer=count(ismissing, v))
@@ -393,6 +386,9 @@ encodevalue(::ParqString, ::ParqByteArray, x) = codeunits(x)
 encodevalue(pdt::ParqDateTime, ::ParqInt64, x::DateTime) = floor(Int, datetime2unix(x) * 10^(-pdt.exponent))
 encodevalue(pd::ParqDate, ::ParqInt32, x::Date) = Int32(Dates.value(x - Date(1970,1,1)))
 encodevalue(pt::ParqTime, ::ParqInt64, x::Time) = Int64(Dates.value(x - Time(0)))
+encodevalue(::ParqJSON, ::ParqByteArray, x) = JSON3.write(x)
+encodevalue(::ParqBSON, ::ParqByteArray, x) = bson_write(UInt8[], x)
+encodevalue(::ParqUUID, ::ParqFixedByteArray, id::UUID) = int2staticarray(id.value)
 
 """
     writebitsplain(io, t::ParquetType, s::ParquetBitsType, x)
@@ -445,13 +441,11 @@ default_determine_type(v::AbstractVector) = parqtype(eltype(v))
 #FUCK: you need to do a whole bunch of extra shit to handle compression and different page types...
 #it's not even immediately clear how the compression stats would be defined
 
-function writecolumn(io::IO, path::AbstractString, name::AbstractString, v::AbstractVector, enc::Symbol=:plain;
+function _writecolumn(io::IO, path::AbstractString, name::AbstractString, t::ParquetType,
+                     v::AbstractVector, enc::Symbol=:plain;
                      compression_codec::Symbol=:uncompressed, compute_statistics::Bool=false,
-                     determine_type=default_determine_type,
                      metadata::AbstractDict=Dict(),
                     )
-    #TODO: this will need a bunch of extra stuff for different types of pages
-    t = determine_type(v)
     enctype = encodedtype(t)
     pw = PageWriter(t, parqtype(enctype), v, enc; compress=getcompressor(compression_codec), compute_statistics)
     p₀ = position(io)  # position before anything at all is written
@@ -465,9 +459,10 @@ function writecolumn(io::IO, path::AbstractString, name::AbstractString, v::Abst
                              num_values=length(v),
                              total_uncompressed_size=(n - pw.nbytes_compressed + pw.nbytes_uncompressed),
                              total_compressed_size=n,
-                             key_value_metadata=pack_thrift_metadata(metadata),
                              data_page_offset=p₀,
                             )
+    # leave metadata field null unless provided dict is non-empty
+    isempty(metadata) || (md.key_value_metadata = pack_thrift_metadata(metadata))
     o = Meta.Column(;file_offset=p₀, meta_data=md)
     isempty(path) || (o.file_path = path)
     o
@@ -490,10 +485,12 @@ Data structure holding metadata inferred during the process of writing a parquet
 
 A full table can be written with `writetable!`, for a more detailed example, see below.
 """
-mutable struct FileWriter{ℐ<:IO,𝒮<:Tables.Schema}
+mutable struct FileWriter{ℐ<:IO}
     io::ℐ
     path::String
-    schema::𝒮
+    colnames::Vector{String}  # this is to a half-assed validation of new tables
+    types::OrderedDict{String,ParquetType}
+    nulls::Set{String}  # set of columns which should be considered nullable
     nrows::Int
     row_groups::Vector{Meta.RowGroup}
     options::WriteOptions
@@ -502,40 +499,82 @@ end
 
 _initialize!(fw::FileWriter) = (write(fw.io, MAGIC); fw)
 
-function FileWriter(io::IO, path::AbstractString, sch::Tables.Schema, nrows::Integer; kw...)
-    fw = FileWriter{typeof(io),typeof(sch)}(io, path, sch, nrows,
-                                            Vector{Meta.RowGroup}(),
-                                            WriteOptions(;kw...),
-                                            nothing)
+function FileWriter(io::IO, path::AbstractString; kw...)
+    fw = FileWriter{typeof(io)}(io, path, String[],
+                                OrderedDict{String,ParquetType}(), Set{String}(), 0,
+                                Vector{Meta.RowGroup}(),
+                                WriteOptions(;kw...),
+                                nothing)
     _initialize!(fw)
 end
-FileWriter(io::IO, sch::Tables.Schema, nrows::Integer; kw...) = FileWriter(io, "", sch, nrows; kw...)
-FileWriter(io::IO, path::AbstractString, tbl; kw...) = FileWriter(io, path, Tables.schema(tbl), ntablerows(tbl); kw...)
-FileWriter(io::IO, tbl; kw...) = FileWriter(io, "", tbl; kw...)
+FileWriter(io::IO; kw...) = FileWriter(io, ""; kw...)
 
 isfinalized(fw::FileWriter) = !isnothing(fw.meta)
 
+"""
+    _written_coltype_func
+
+Determine the parquet type that will be used for writing provided the write options, name and element type
+of the column.
+
+Used in `writetable!`.
+"""
+function _written_coltype_func(opts::WriteOptions, name::AbstractString, t::Type)
+    if opts.bson_columns(name, t)
+        t -> ParqBSON()
+    elseif opts.json_columns(name, t)
+        t -> ParqJSON()
+    else
+        default_determine_type
+    end
+end
+
 function writetable!(fw::FileWriter, tbl)
     isfinalized(fw) && error("cannot write additional tables; file is already finalized")
+
     tbl = Tables.Columns(Tables.columns(tbl))
     _validate_table(tbl)
+
     sch = Tables.schema(tbl)
+    if isempty(fw.colnames)
+        fw.colnames = collect(string.(sch.names))
+    elseif string.(sch.names) ≠ fw.colnames
+        throw(ArgumentError("tried to write a table which is incompatible with initialized schema; \
+                            expected columns: $(fw.colnames)"))
+    end
     nrows = length(first(tbl))
+
     cols = Vector{Meta.Column}(undef, length(tbl))
     p₀ = position(fw.io)
-    for (i, name) ∈ enumerate(sch.names)
-        cols[i] = writecolumn(fw.io, fw.path, string(name), tbl[name];
-                              compression_codec=getcolumnoption(fw.options, :compression_codec, :uncompressed),
-                              metadata=getcolumnoption(fw.options, :column_metadata, Dict{String,Any}()),
-                             )
+
+    for (i, (name, type)) ∈ enumerate(zip(sch.names, sch.types))
+        name = string(name)
+        v = tbl[Symbol(name)]
+        t = _written_coltype_func(fw.options, name, type)(v)
+
+        # note whether column has missings; we use the type because may be future values
+        (type >: Missing && type ≢ Missing) && push!(fw.nulls, name)
+
+        # this ensures we try to coerce into previously initialized type if it exists
+        t = get!(fw.types, name, t)
+
+        cols[i] = _writecolumn(fw.io, fw.path, name, t, v;
+                               compression_codec=fw.options.compression_codec(name, type),
+                               metadata=fw.options.column_metadata(name, type),
+                               compute_statistics=fw.options.compute_statistics(name, type),
+                              )
     end
+
+    fw.nrows += ntablerows(tbl)  # update total number of rows written
+
     push!(fw.row_groups, Meta.RowGroup(;columns=cols, num_rows=nrows, total_byte_size=position(fw.io)-p₀))
+
     fw
 end
 
 function finalize!(fw::FileWriter)
     isfinalized(fw) && error("file is already finalized; cannot be finalized again")
-    fw.meta = Meta.FileMetaData(fw.schema, fw.nrows, fw.row_groups; metadata=fw.options[:metadata])
+    fw.meta = Meta.FileMetaData(fw.types, fw.nulls, fw.nrows, fw.row_groups; metadata=fw.options[:metadata])
     ml = writethrift(fw.io, fw.meta)
     write(fw.io, Int32(ml))
     write(fw.io, MAGIC)
@@ -552,11 +591,11 @@ end
 writefile!(fw::FileWriter, tbl) = writeiterable!(fw, Tables.partitions(tbl))
 
 function writefile(io::IO, path::AbstractString, tbl; kw...)
-    fw = FileWriter(io, path, tbl; kw...)
+    fw = FileWriter(io, path; kw...)
     writefile!(fw, tbl)
 end
 writefile(io::IO, path::AbstractPath, tbl; kw...) = writefile(io, string(path), tbl; kw...)
-writefile(io::IO, tbl; kw...) = writefile(io, "", tbl)
+writefile(io::IO, tbl; kw...) = writefile(io, "", tbl; kw...)
 writefile(path::Union{AbstractString,AbstractPath}, tbl; kw...) = open(io -> writefile(io, path, tbl; kw...), path)
 
 
