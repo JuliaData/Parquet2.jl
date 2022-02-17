@@ -134,10 +134,10 @@ struct ParqDate <: ParquetLogicalType end
 juliatype(::ParqDate)::Type{Date} = Date
 
 struct ParqJSON <: ParquetLogicalType end
-juliatype(::ParqJSON) = AbstractDict{String,Any}
+juliatype(::ParqJSON) = Union{AbstractDict{String,Any},Vector{Any}}
 
 struct ParqBSON <: ParquetLogicalType end
-juliatype(::ParqBSON) = AbstractDict{String,Any}
+juliatype(::ParqBSON) = Union{AbstractDict{String,Any},Vector{Any}}
 
 Dates.Date(pd::ParqDate, x) = Date(1970,1,1) + Day(x)
 
@@ -287,6 +287,10 @@ function parqtype(t::Type;
         ParqJSON()
     elseif t <: UUID
         ParqUUID()
+    elseif t <: AbstractVector && bson  # start falling back to JSON/BSON vectors only at end
+        ParqBSON()
+    elseif t <: AbstractVector
+        ParqJSON()
     else
         throw(ArgumentError("type $t does not have a corresponding parquet type"))
     end

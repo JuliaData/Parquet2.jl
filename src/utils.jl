@@ -204,6 +204,19 @@ Express the integer `x` as a static array.
 int2staticarray(x::Integer) = SVector(ntuple(n -> UInt8(0xff & (x >> 8(n - 1))), sizeof(x)))
 
 """
+    staticarray2int(UInt128, v)
+
+Convert a `StaticVector{16,UInt128}` to a `UInt128`.  This is the inverse of `int2staticarray`.
+"""
+function staticarray2int(::Type{UInt128}, v::StaticVector{16,UInt8})
+    x = UInt128(0)
+    for n ∈ 1:length(v)
+        x = x | (Int128(v[n]) << 8(n - 1))
+    end
+    x
+end
+
+"""
     ntablerows(tbl)
 
 Return the number of rows in an object implementing the Tables.jl interface.
