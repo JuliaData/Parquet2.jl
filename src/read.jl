@@ -221,6 +221,9 @@ function load(c::Column)
     #FIX: need to completely rework this; having so many separate allocations is *NOT* ok
     # it takes *waay* longer than a single allocation of the same size
     # pyarrow for example sometimes outputs a shitload of pages
+    # NOTE: can probably get away with only guaranteeing single alloc if one of the following:
+    # - dictionary encoding
+    # - strings (becuase we wind up having to allocate instead of taking views)
     try
         # this allows for parallel decompression by page
         pl = 1:npages(c) |> Map(i -> PageLoader(c, i)) |> tcollect
