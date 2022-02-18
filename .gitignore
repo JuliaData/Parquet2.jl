@@ -2,5 +2,6 @@
 /docs/build/
 /test/data/ignore
 /test/pyenv/fastparquet/
+/test/*.parq
 poetry.lock
 .minio.sys

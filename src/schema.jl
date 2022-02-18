@@ -790,7 +790,7 @@ iscompressed(col::Column) = iscompressed(col.data)
 """
     isdictencoded(col::Column)
 
-Whether the column is dictionary encoded.
+Whether the column contains *any* pages that are dictionary encoded.
 """
 isdictencoded(col::Column) = any(p -> p.header isa DictionaryPageHeader, pages(col))
 

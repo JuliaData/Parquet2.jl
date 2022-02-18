@@ -218,13 +218,17 @@ function load(c::Column)
         @warn("column \"$(name(c))\" is nested and not supported by Parquet2.jl")
         return Fill(juliatype(c)(), nvalues(c))
     end
+    #FIX: need to completely rework this; having so many separate allocations is *NOT* ok
+    # it takes *waay* longer than a single allocation of the same size
+    # pyarrow for example sometimes outputs a shitload of pages
     try
-        pl = [PageLoader(c, i) for i ∈ 1:npages(c)]
+        # this allows for parallel decompression by page
+        pl = 1:npages(c) |> Map(i -> PageLoader(c, i)) |> tcollect
         o = if isdictencoded(c)
             vs, rs = _split_dictionary_pages(pl)
             vs = vcat_check_single(load.(vs))
-            rs = vcat_check_single(load.(rs))
-            PooledVector(vs, rs)
+            # this allows for mixed dictionary columns which *does* happen
+            rs |> Map(r -> isdictencoded(r) ? PooledVector(vs, load(r)) : load(r)) |> collect |> vcat_check_single
         else
             vcat_check_single(load.(pl))
         end
