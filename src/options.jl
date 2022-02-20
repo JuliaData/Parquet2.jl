@@ -27,6 +27,8 @@ Base.@kwdef struct ReadOptions <: Options
     fetch_by_column::Bool = false
     preload::Bool = false
     load_initial::Union{Bool,Nothing} = nothing
+    parallel_decompression::Bool = true
+    always_allocate::Bool = false
 end
 
 #TODO: this will require detailed docs, not necessarily here

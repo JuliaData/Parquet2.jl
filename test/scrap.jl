@@ -5,7 +5,7 @@ using QuickMenus, PrettyPrinting
 
 using Parquet2: Dataset, SchemaNode, PageIterator, Column, Page, PageLoader, RowGroup
 using Parquet2: leb128encode, leb128decode
-using Parquet2: loadbits, load
+using Parquet2: load
 using Parquet2: Fetcher, VectorFetcher
 using Parquet2: nrowgroups
 

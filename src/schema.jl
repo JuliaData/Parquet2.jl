@@ -574,7 +574,7 @@ Header for a page of data.  This type stores metadata for either the newer `Data
 legacy `DataHeader`.
 """
 struct DataPageHeader <: PageHeader
-    n::Int
+    n::Int  # number of values
     nmissing::Union{Nothing,Int}
     nrows::Int
     encoding::Symbol
@@ -720,6 +720,10 @@ struct Column{𝒯<:ParquetType,𝒮<:Union{ParquetBitsType,ParqTree},ℱ<:Fetch
     children::OrderedDict{String,Column}
     metadata::Dict{String,Any}
     statistics::ColumnStatistics
+
+    #options
+    parallel_decompression::Bool
+    always_allocate::Bool
 end
 
 AbstractTrees.children(col::Column) = values(col.children)
@@ -764,14 +768,22 @@ is `Vector{UInt8}` for strings.
 """
 juliabasetype(col::Column) = juliatype(parqbasetype(col))
 
+_juliamissingtype(::Type{𝒯}, col::Column) where {𝒯} = col.node.hasnulls ? Union{Missing,𝒯} : 𝒯
+
 """
     juliamissingtype(col::Column)
 
 Returns the element type of the `AbstractVector` that is returned on `load(col)`.
 """
-function juliamissingtype(col::Column)
-    col.node.hasnulls ? Union{Missing,juliatype(col)} : juliatype(col)
-end
+juliamissingtype(col::Column) = _juliamissingtype(juliatype(col), col)
+
+"""
+    juliamissingbasetype(col::Column)
+
+Returns the encoded element type of the `AbstractVector` that is returned by calling `loadbits` on pages from
+the column, with missings where appropriate.
+"""
+juliamissingbasetype(col::Column) = _juliamissingtype(juliabasetype(col), col)
 
 """
     nvalues(col::Column)
@@ -790,15 +802,26 @@ iscompressed(col::Column) = iscompressed(col.data)
 """
     isdictencoded(col::Column)
 
-Whether the column contains *any* pages that are dictionary encoded.
+Returns true if *all* of the data in the column is dictionary encoded.  Whether this is true affects how the column
+can be loaded.  Only dictionary columns for which all data is dictionary encoded can be loaded lazily.
 """
-isdictencoded(col::Column) = any(p -> p.header isa DictionaryPageHeader, pages(col))
+function isdictencoded(col::Column)
+    all(pages(col)) do p
+        enc = encoding(p)
+        p.header isa DictionaryPageHeader || enc ∈ (:plain_dictionary, :rle_dictionary)
+    end
+end
 
 # this only works from the root node for now
 SchemaNode(r::SchemaNode, col::Column) = r[col.schema_path]
 
 maxreplevel(col::Column) = maxreplevel(col.schema, col.schema_path)
 maxdeflevel(col::Column) = maxdeflevel(col.schema, col.schema_path)
+
+#TODO: this will probably need tweaks
+function shouldallocate(c::Column)
+    c.always_allocate || (juliabasetype(c) <: AbstractArray)
+end
 
 function initial_page_offset(c::Meta.Column)
     m = c.meta_data
@@ -868,7 +891,12 @@ function Column(v::CacheVector, r::SchemaNode, coldict::AbstractDict, p::Abstrac
     chldrn = columnchildren(v, r, n, coldict, p, schp, nvals)
     stats = ColumnStatistics(t, mc)
     nvals = isnothing(mc) ? nvals : mc.meta_data.num_values
-    Column{typeof(t),typeof(s),fetchertype(v)}(t, p, schp, r, n, nvals, mdat, chldrn, meta, stats)
+    Column{typeof(t),typeof(s),fetchertype(v)}(t, p, schp,
+                                               r, n, nvals, mdat,
+                                               chldrn, meta, stats,
+                                               read_opts.parallel_decompression,
+                                               read_opts.always_allocate,
+                                              )
 end
 
 Base.get!(col::Column) = get!(col.data.data, startindex(col):endindex(col))
@@ -1009,6 +1037,8 @@ juliatype(pl::PageLoader) = juliatype(pl.column)
 
 juliamissingtype(pl::PageLoader) = juliamissingtype(pl.column)
 
+juliamissingbasetype(pl::PageLoader) = juliamissingbasetype(pl.column)
+
 nvalues(pl::PageLoader) = nvalues(pl.page)
 
 encoding(pl::PageLoader) = encoding(pl.page)
@@ -1018,6 +1048,9 @@ isdictencoded(pl::PageLoader) = encoding(pl) ∈ (:plain_dictionary, :rle_dictio
 isdictpool(pl::PageLoader) = pl.page.header isa DictionaryPageHeader
 
 hasdeflevels(pl::PageLoader, md::Integer=maxdeflevel(pl)) = md ≥ 1 && !isdictpool(pl)
+
+# this might seem pedantic but seeing "hasdeflevels" just confuses the piss out of me
+hasmissings(pl::PageLoader) = hasdeflevels(pl)
 
 hasreplevels(pl::PageLoader, mr::Integer=maxreplevel(pl)) = mr ≥ 1 && !isdictpool(pl)
 

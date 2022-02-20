@@ -2,127 +2,10 @@
 # element type of byte arrays in parquet columns
 const ByteArrayView = SubArray{UInt8,1,Vector{UInt8},Tuple{UnitRange{Int64}},true}
 
-function _loadbitsnullable(::Type{𝒯}, w::AbstractVector{𝒯}, r::AbstractVector{<:Integer}) where {𝒯}
-    v = Vector{Union{𝒯,Missing}}(undef, length(r))
-    i = 1
-    @inbounds for j ∈ 1:length(r)
-        if r[j] > 0
-            v[j] = w[i]
-            i += 1
-        else
-            v[j] = missing
-        end
-    end
-    v
-end
-
-function _load_byte_arrays(u::AbstractVector{UInt8}, n::Integer)
-    v = Vector{ByteArrayView}(undef, n)
-    k = 1
-    @inbounds for i ∈ 1:n
-        ℓ = reinterpret(UInt32, view(u, k:(k+3)))[1]
-        k += 4
-        v[i] = view(u, k:(k + ℓ - 1))
-        k += ℓ
-    end
-    v
-end
-
-function _loadbitsnullable(::Type{<:Array}, u::AbstractVector{UInt8}, r::AbstractVector{<:Integer})
-    v = Vector{Union{Missing,ByteArrayView}}(undef, length(r))
-    k = 1
-    @inbounds for (i, ρ) ∈ enumerate(r)
-        if ρ == 0
-            v[i] = missing
-            continue
-        end
-        # should try to confirm this isn't too slow...
-        ℓ = reinterpret(UInt32, view(u, k:(k+3)))[1]
-        k += 4
-        v[i] = view(u, k:(k + ℓ - 1))
-        k += ℓ
-    end
-    v
-end
-
-function _loadlevels!(maxlevel, haslevels, pl::PageLoader)
-    m = maxlevel(pl)
-    haslevels(pl) || return nothing
-    io = IOBuffer(view(pl))
-    #TODO: is nvalues always correct argument?
-    l = decodehybrid(Vector{UInt32}, io, bitwidth(m), nvalues(pl))
-    pl.δ += position(io)
-    pl.n_non_null = count(!iszero, l)
-    l
-end
-
-loaddeflevels!(pl::PageLoader) = _loadlevels!(maxdeflevel, hasdeflevels, pl)
-
-loadreplevels!(pl::PageLoader) = _loadlevels!(maxreplevel, hasreplevels, pl)
-
-function loadbitsplain(::Type{𝒯}, pl::PageLoader, ::Nothing=nothing) where {𝒯}
-    n = nvalues(pl)
-    if parqbasetype(pl) isa ParqBool  # they special cased this for some reason
-        BitUnpackVector{Bool}(view(pl), 1, n)
-    elseif isbitstype(𝒯)
-        reinterpret(𝒯, view(view(pl), 1:(n*sizeof(𝒯))))
-    else
-        _load_byte_arrays(view(pl), n)
-    end
-end
-loadbitsplain(pl::PageLoader, ::Nothing=nothing) = loadbitsplain(juliabasetype(pl), pl, nothing)
-
-function loadbitsplain(::Type{𝒯}, pl::PageLoader, r::AbstractVector{<:Integer}) where {𝒯}
-    v = view(pl)
-    u = if parqbasetype(pl) isa ParqBool  # they special cased this for some reason
-        BitUnpackVector{Bool}(view(pl), 1, nvalues(pl))
-    elseif isbitstype(𝒯)
-        # note that the page may contain padding, so it's not sufficient to determine length of view
-        reinterpret(𝒯, view(v, 1:(pl.n_non_null*sizeof(𝒯))))
-    else
-        v
-    end
-    _loadbitsnullable(𝒯, u, r)
-end
-loadbitsplain(pl::PageLoader, r::AbstractVector) = loadbitsplain(juliabasetype(pl), pl, r)
-
-# since this can only be used for "dremel levels" or boos, bit width is always 1
-function loadbitshybrid(::Type{𝒯}, pl::PageLoader, ::Nothing=nothing;
-                        width::Integer=1) where {𝒯}
-    decodehybrid(Vector{𝒯}, IOBuffer(view(pl)), width, nvalues(pl); nbytes=length(view(pl)))
-end
-loadbitshybrid(pl::PageLoader, ::Nothing=nothing; width::Integer=1) = loadbitshybrid(juliabasetype(pl), pl, nothing; width)
-
-function loadbitshybrid(::Type{𝒯}, pl::PageLoader, r::AbstractVector;
-                        width::Integer=1) where {𝒯}
-    v = decodehybrid(Vector{𝒯}, IOBuffer(view(pl)), width, pl.n_non_null; nbytes=length(view(pl)))
-    _loadbitsnullable(𝒯, v, r)
-end
-loadbitshybrid(pl::PageLoader, r::AbstractVector; width::Integer=1) = loadbitshybrid(juliabasetype(pl), pl, r; width)
-
-function loadbitshybrid_dictrefs(pl::PageLoader, r::Union{AbstractVector,Nothing}=nothing)
-    io = IOBuffer(view(pl))
-    width = Int(leb128decode(UInt32, io))
-    pl.δ += position(io)
-    loadbitshybrid(UInt32, pl, r; width)
-end
-
-function loadbits(pl::PageLoader)
-    reset!(pl)
-    d = loadreplevels!(pl)
-    r = loaddeflevels!(pl)
-    enc = encoding(pl)
-    if enc == :plain
-        loadbitsplain(pl, r)
-    elseif enc == :plain_dictionary  # deprecated
-        isdictpool(pl) ? loadbitsplain(pl) : loadbitshybrid_dictrefs(pl, r)
-    elseif enc == :rle_dictionary
-        isdictpool(pl) ? loadbitsplain(pl) : loadbitshybrid_dictrefs(pl, r)
-    else
-        error("unkown encoding: $enc")
-    end
-end
-
+#FIX: this is getting really messy... going to need the following
+#- for plain encoded types other than arrays, return a view (like it currently does)
+#- if *any* missings, might as well abandon and load into a new vector
+#- for byte arrays, load into new vector but arrays themselves are views
 
 convertvalue(::ParquetType, ::Missing) = missing
 convertvalue(pt::ParquetType, x) where {𝒯} = convert(juliatype(pt), x)
@@ -151,32 +34,6 @@ for PT ∈ (:ParqDateTime, :ParqDate, :ParqTime)
     @eval convertvalue(::$PT, ::Missing) = missing
 end
 
-# it's important to give eltype here because sometimes BroadcastArray gives up
-function _load_direct(pl::PageLoader)
-    # StaticArrays does scary shit with conversions
-    if juliatype(pl) <: StaticArray
-        BroadcastArray(x -> convertvalue(parqtype(pl), x), loadbits(pl))
-    else
-        # need this type assertion; sometimes type inference from BroadcastArray gives up
-        BroadcastArray{juliamissingtype(pl)}(x -> convertvalue(parqtype(pl), x), loadbits(pl))
-    end
-end
-
-function load(pl::PageLoader)
-    if parqtype(pl) isa ParqMissing
-        Fill(missing, nvalues(pl))
-    elseif isdictencoded(pl)
-        pl.page.header isa DictionaryPageHeader ? _load_direct(pl) : loadbits(pl)
-    else
-        _load_direct(pl)
-    end
-end
-
-function _split_dictionary_pages(pl)
-    𝒻 = p -> p.page.header isa DictionaryPageHeader
-    filter(𝒻, pl), filter(!𝒻, pl)
-end
-
 struct VectorWithStatistics{𝒯,𝒱<:AbstractVector{𝒯}} <: AbstractVector{𝒯}
     statistics::ColumnStatistics  # for now this is not fully typed in case of nulls
     data::𝒱
@@ -198,19 +55,152 @@ function Base.count(::typeof(ismissing), v::VectorWithStatistics)
 end
 Base.count(::typeof(!ismissing), v::VectorWithStatistics) = length(v) - count(ismissing, v)
 
+function _loadbitsplain_bits!(o::AbstractVector, v::AbstractVector, pl::PageLoader, k::Integer=1)
+    n = nvalues(pl)
+    pt = parqtype(pl)
+    i = 1
+    for j ∈ k:(k+n-1)
+        ismissing(o[j]) && continue
+        o[j] = convertvalue(pt, v[i])
+        i += 1
+    end
+    nothing
+end
+
+function _loadbitsplain_bytearrays!(o::AbstractVector, pl::PageLoader, k::Integer=1)
+    n = nvalues(pl)
+    pt = parqtype(pl)
+    m = 1
+    u = view(pl)
+    for j ∈ k:(k+n-1)
+        isassigned(o, j) && ismissing(o[j]) && continue
+        ℓ = reinterpret(UInt32, view(u, m:(m+3)))[1]
+        m += 4
+        o[j] = convertvalue(pt, view(u, m:(m + ℓ - 1)))
+        m += ℓ
+    end
+    nothing
+end
+
+function loadbitsplain!(o::AbstractVector, pl::PageLoader, k::Integer=1)
+    n = nvalues(pl)
+    if parqbasetype(pl) isa ParqBool  # they special cased this for some reason
+        v = BitUnpackVector{Bool}(view(pl), 1, n)
+        _loadbitsplain_bits!(o, v, pl, k)
+    elseif isbitstype(nonmissingtype(eltype(o)))
+        𝒯 = juliabasetype(pl)
+        v = reinterpret(𝒯, view(view(pl), 1:(pl.n_non_null*sizeof(𝒯))))
+        _loadbitsplain_bits!(o, v, pl, k)
+    else
+        _loadbitsplain_bytearrays!(o, pl, k)
+    end
+    nothing
+end
+
+function loadreplevels!(v::AbstractVector, pl::PageLoader, idx::Integer=1)
+    m = maxreplevel(pl)
+    if hasreplevels(pl)
+        error("tried to load repetition levels; this indicates an unsupported nested data format is improperly\
+              trying to load")
+    end
+    nothing
+end
+
+function loaddeflevels!(v::AbstractVector, pl::PageLoader, idx::Integer=1)
+    m = maxdeflevel(pl)
+    if !hasdeflevels(pl)
+        pl.n_non_null = nvalues(pl)
+        return nothing
+    end
+    io = IOBuffer(view(pl))
+    n_null = decodehybrid_missings!(v, io, bitwidth(m), nvalues(pl), idx)
+    pl.δ += position(io)
+    pl.n_non_null = nvalues(pl) - n_null
+    v
+end
+
+function load!(o::AbstractVector, pl::PageLoader, k::Integer=1, lvls=nothing)
+    reset!(pl)
+    loadreplevels!(o, pl, k)
+    loaddeflevels!(o, pl, k)
+    enc = encoding(pl)
+    if enc == :plain
+        loadbitsplain!(o, pl, k)
+    elseif enc == :plain_dictionary  # deprecated
+
+    elseif enc == :rle_dictionary
+
+    else
+        error("unknown encoding: $enc")
+    end
+end
+
+function pageloaders(c::Column)
+    r = c.parallel_decompression ? tcollect : collect
+    1:npages(c) |> Map(i -> PageLoader(c, i)) |> r
+end
+
+function _split_dictionary_pages(pls)
+    𝒻 = pl -> pl.page.header isa DictionaryPageHeader
+    filter(𝒻, pls), Iterators.Filter(!𝒻, pls)
+end
+
+"""
+    _defaultvalue(c::Column)
+
+Get the default value that will fill an output column constructed for `c`.  This is important because of the way
+`missing`s are handled, it must be possible to determine which elements of an uninitialized array are null.
+"""
+function _defaultvalue(c::Column) 
+    jt = juliatype(c)
+    jt(zero(juliabasetype(c)))
+end
+
+"""
+    outputvector(c::Column)
+
+Create an uninitialized output vector to which the values of column `c` can be written.  There is some subtlety in
+the element type in cases where `missing` is present because of the different semantics for uninitialized arrays
+for bits-types and non-bits-types.
+"""
+function outputvector(c::Column)
+    jt = juliamissingtype(c)
+    if jt >: Missing
+        t = nonmissingtype(jt)
+        if isbitstype(t)
+            o = Vector{jt}(undef, nvalues(c))
+            o .= _defaultvalue(c)
+            o
+        else
+            # in this case we can use isassigned to determine if null
+            Vector{jt}(undef, nvalues(c))
+        end
+    else
+        Vector{jt}(undef, nvalues(c))  # no need for annoying shit
+    end
+end
+
+# should only be used if not dict-encoded
+function loadallocate(c::Column, pls=pageloaders(c))
+    o = outputvector(c)
+    lvls, pls = _split_dictionary_pages(pls)
+    #TODO: note that load is not currently working, so have to figure out what to do here...
+    # probably needs to change as this can lead to too many allocations
+    lvls = isempty(lvls) ? lvls : vcat_check_single(load.(lvls))
+    k = 1
+    for pl ∈ pls
+        load!(o, pl, k, lvls)
+        k += nvalues(pl)
+    end
+    o
+end
+
 """
     load(c::Column)
     load(rg::RowGroup, n::Union{Integer,AbstractString})
     load(v::AbstractVector)
 
-Load the column into an `AbstractVector`.  This is done as lazily as possible by default, so indexing the
-resulting `AbstractVector` may not be very efficient.  One can call `v[:]` or `copy(v)` to materialize
-this into a normally formatted vector (may be expensive to allocate).  Columns can be loaded from
-`RowGroup`s by name or number.
-
-`load(v::AbstractVector)` is the identity since columns which are inferred from directory schema partitions
-are already stored as `AbstractVector`s in the schema, so this function is used to provide a common interface
-for `Column` and `AbstractVector` objects.
+**TODO:** rewrite this docs!
 """
 function load(c::Column)
     # ignore unsupported nested column types
@@ -218,22 +208,16 @@ function load(c::Column)
         @warn("column \"$(name(c))\" is nested and not supported by Parquet2.jl")
         return Fill(juliatype(c)(), nvalues(c))
     end
-    #FIX: need to completely rework this; having so many separate allocations is *NOT* ok
-    # it takes *waay* longer than a single allocation of the same size
-    # pyarrow for example sometimes outputs a shitload of pages
-    # NOTE: can probably get away with only guaranteeing single alloc if one of the following:
-    # - dictionary encoding
-    # - strings (becuase we wind up having to allocate instead of taking views)
     try
-        # this allows for parallel decompression by page
-        pl = 1:npages(c) |> Map(i -> PageLoader(c, i)) |> tcollect
-        o = if isdictencoded(c)
-            vs, rs = _split_dictionary_pages(pl)
-            vs = vcat_check_single(load.(vs))
-            # this allows for mixed dictionary columns which *does* happen
-            rs |> Map(r -> isdictencoded(r) ? PooledVector(vs, load(r)) : load(r)) |> collect |> vcat_check_single
+        (juliamissingtype(c) ≡ Missing) && return Fill(missing, nvalues(c))
+        #TODO: do dicts last!! they are way more complicated than everything else
+        pls = pageloaders(c)
+        o = if shouldallocate(c)  # this is used for dicts if there are some non-dict-encoded
+            loadallocate(c, pls)
+        elseif isdictencoded(c)  # this is only used if *all* pages are dict encoded
+            loaddict(c, pls)
         else
-            vcat_check_single(load.(pl))
+            loadnoallocate(c, pls)
         end
         has_any_statistics(c.statistics) && (o = VectorWithStatistics(c.statistics, o))
         o
