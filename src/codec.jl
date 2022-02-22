@@ -360,6 +360,7 @@ end
 
 
 #FIX: why the fuck is this slow for rle??? allocations??? wtf???
+# only real alternative right now looks like closures for everything
 
 struct HybridDecoder{𝒯,ℐ<:IO}
     io::ℐ
