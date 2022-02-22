@@ -657,6 +657,8 @@ nvalues(p::Page) = p.header.n
 
 encoding(p::Page) = encoding(p.header)
 
+isdictpool(p::Page) = p.header isa DictionaryPageHeader
+
 function Page(h::Meta.PageHeader, buf::PageBuffer)
     η = pageheader(h)
     Page{η.encoding,typeof(η)}(η, h.uncompressed_page_size, h.compressed_page_size,
@@ -1045,7 +1047,7 @@ encoding(pl::PageLoader) = encoding(pl.page)
 
 isdictencoded(pl::PageLoader) = encoding(pl) ∈ (:plain_dictionary, :rle_dictionary)
 
-isdictpool(pl::PageLoader) = pl.page.header isa DictionaryPageHeader
+isdictpool(pl::PageLoader) = isdictpool(pl.page)
 
 hasdeflevels(pl::PageLoader, md::Integer=maxdeflevel(pl)) = md ≥ 1 && !isdictpool(pl)
 

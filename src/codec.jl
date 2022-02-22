@@ -229,6 +229,13 @@ function decoderle1_missings!(v::AbstractVector, io::IO, w::Integer, η::Integer
     end
 end
 
+function decoderle1!(𝒻, ::Type{𝒯}, v::AbstractVector, io::IO, w::Integer, η::Integer) where {𝒯}
+    x = readfixed(io, 𝒯, cld(w, 8))
+    ξ = 𝒻(x)
+    isnothing(ξ) && return
+    v .= ξ
+end
+
 #====================================================================================================
        NOTE:
 
@@ -316,11 +323,111 @@ function decodehybrid_missings!(v::AbstractVector, io::IO, w::Integer, ℓ::Inte
     n_null
 end
 
+#FIX: this still doesn't work because it needs to see the elements of the output vector
+
+function decodehybrid!(𝒻, ::Type{𝒯}, v::AbstractVector, io::IO, w::Integer, ℓ::Integer, idx::Integer=1;
+                       nbytes::Integer=Int(read(io, UInt32)),
+                      ) where {𝒯}
+    p₀ = position(io)
+    λ = 0  # number of values read so far
+    while !eof(io) && λ < ℓ && position(io) - p₀ < nbytes
+        h = Int(leb128decode(UInt32, io))
+        h == 0 && break
+        if iseven(h)
+            η = min(h >> 1, ℓ - λ)
+            decoderle1!(𝒻, 𝒯, view(v, (λ+idx):(λ+η+idx-1)), io, w, η)
+            λ += η
+        else
+            h = h >> 1
+            η = 8h*w
+            # this looks like an extra allocation but actually `w` is lazy so it shouldn't be too bad
+            u = decodebitpacked(io, 𝒯, η, w, min(ℓ - λ, 8h))
+            for (k, j) ∈ enumerate((λ+idx):(λ+length(u)+idx-1))
+                @inbounds ξ = 𝒻(u[k])
+                isnothing(ξ) || (v[j] = ξ)
+            end
+            λ += length(u)
+        end
+    end
+    v
+end
 
 function decodehybrid(::Type{Vector{𝒯}}, io::IO, w::Integer, ℓ::Integer;
                       nbytes::Integer=Int(read(io, UInt32))) where {𝒯}
     v = Vector{𝒯}(undef, ℓ)
     decodehybrid!(v, io, w, ℓ; nbytes)
+end
+
+
+#FIX: why the fuck is this slow for rle??? allocations??? wtf???
+
+struct HybridDecoder{𝒯,ℐ<:IO}
+    io::ℐ
+    width::Int
+    ℓ::Int
+    nbytes::Int
+    p₀::Int
+
+    # you can think of this being in the state, but it's expensive to store there
+    bitpacked::Ref{BitUnpackVector{𝒯,Vector{UInt8}}}
+end
+
+function HybridDecoder{𝒯}(io::IO, width::Integer, ℓ::Integer; nbytes::Integer=Int(read(io, UInt32))) where {𝒯}
+    HybridDecoder{𝒯,typeof(io)}(io, width, ℓ, nbytes, position(io),
+                                Ref{BitUnpackVector{𝒯,Vector{UInt8}}}(),
+                               )
+end
+
+struct HybridDecoderState{𝒯}
+    λ::Int
+    rle_val::𝒯
+    rle_remaining::Int
+    bp_idx::Int
+
+    function HybridDecoderState{𝒯}(λ::Integer, rle_val, rle_remaining::Integer=0, bp_idx::Integer=0) where {𝒯}
+        new{𝒯}(λ, rle_val, rle_remaining, bp_idx)
+    end
+end
+
+HybridDecoderState(hd::HybridDecoder{𝒯}) where {𝒯} = HybridDecoderState{𝒯}(0, 0, 0)
+
+function Base.iterate(hd::HybridDecoder{𝒯}, s::HybridDecoderState{𝒯}=HybridDecoderState(hd)) where {𝒯}
+    # read all values, hit end
+    s.λ ≥ hd.ℓ && return nothing
+
+    # we are in middle of a bitpack vector
+    if s.bp_idx > 0
+        idx = s.bp_idx + 1
+        if idx > length(hd.bitpacked[])
+            return (hd.bitpacked[][s.bp_idx], HybridDecoderState{𝒯}(s.λ+1, s.rle_val, s.rle_remaining))
+        else
+            return (hd.bitpacked[][s.bp_idx], HybridDecoderState{𝒯}(s.λ+1, s.rle_val, s.rle_remaining, idx))
+        end
+    end
+
+    # we are in middle of run
+    if s.rle_remaining > 0
+        return (s.rle_val, HybridDecoderState{𝒯}(s.λ+1, s.rle_val, s.rle_remaining-1))
+    end
+
+    # hit end buffer end condition
+    if eof(hd.io) || (position(hd.io) - hd.p₀ ≥ hd.nbytes)
+        return nothing
+    end
+
+    h = Int(leb128decode(UInt32, hd.io))
+    h == 0 && return nothing
+    if iseven(h)
+        η = min(h >> 1, hd.ℓ - s.λ)
+        x = readfixed(hd.io, 𝒯, cld(hd.width, 8))
+        # what's returning now is first value so we have η-1 left
+        (x, HybridDecoderState{𝒯}(s.λ+1, x, η-1))
+    else
+        h = h >> 1
+        η = 8h*hd.width
+        hd.bitpacked[] = decodebitpacked(hd.io, UInt32, η, hd.width, min(hd.ℓ - s.λ, 8h))
+        (hd.bitpacked[][1], HybridDecoderState{𝒯}(s.λ+1, s.rle_val, 0, 2))
+    end
 end
 
 """

@@ -14,6 +14,8 @@ function BitUnpackVector{𝒯}(v::AbstractVector{UInt8}, width::Integer, ℓ::In
     BitUnpackVector{𝒯,typeof(v)}(v, width, ℓ)
 end
 
+BitUnpackVector{𝒯}() where {𝒯} = BitUnpackVector{𝒯}(UInt8[], 0, 0)
+
 Base.size(v::BitUnpackVector) = (v.length,)
 
 Base.IndexStyle(::Type{<:BitUnpackVector}) = IndexLinear()
