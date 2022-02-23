@@ -136,7 +136,8 @@ function save_all()
     save_compressed_pyarrow()
 end
 
-pyload(file::Symbol; kw...) = fastparquet.ParquetFile(testfilename(file); kw...).to_pandas()
+pyload(file::AbstractString; kw...) = fastparquet.ParquetFile(file; kw...).to_pandas()
+pyload(file::Symbol; kw...) = pyload(testfilename(file); kw...)
 
 testload(file::Symbol; kw...) = Parquet2.Dataset(testfilename(file); kw...)
 

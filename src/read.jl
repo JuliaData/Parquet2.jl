@@ -18,11 +18,10 @@ convertvalue(pt::ParqTime, x) = Time(pt, x)
 convertvalue(pt::ParqString, x::SVector{N,UInt8}) where {N} = rstrip(String(x), Char(0x00))
 convertvalue(pt::ParqDecimal, x::Integer) = Dec64(pt, x)
 convertvalue(pt::ParqDecimal, x::StaticArray) = Dec64(pt, x)
-convertvalue(::ParqFixedByteArray, x::StaticArray) = x
 convertvalue(pt::ParqUUID, x::StaticArray) = UUID(staticarray2int(UInt128, x))
 
 # ensure this doesn't try to do something crazy
-convertvalue(pt::ParqFixedByteArray, v::StaticArray) = v
+convertvalue(::ParqFixedByteArray, v::StaticArray) = v
 
 convertvalue(::ParqJSON, x::AbstractVector{UInt8}) = JSON3.read(x, Union{Dict{String,Any},Vector{Any}})
 convertvalue(pt::ParqJSON, x::AbstractString) = convertvalue(pt, codeunits(x))
@@ -182,7 +181,11 @@ function _load!(o::AbstractVector, pl::PageLoader, k::Integer=1,
     if enc == :plain
         _loadplain!(o, pl, k, pt, ℬ)
     elseif enc == :plain_dictionary  # deprecated
-        _loadplain!(o, pl, k, pt, ℬ)
+        if isdictpool(pl)
+            _loadplain!(o, pl, k, pt, ℬ)
+        else
+            _loaddict!(o, lvls, pl, k)
+        end
     elseif enc == :rle_dictionary
         _loaddict!(o, lvls, pl, k)
     else

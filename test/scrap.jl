@@ -90,4 +90,5 @@ function benchtest(c)
     end evals=1
 end
 
-#FIX: figure out why the sample dataset from the issue is failing now
+
+#FIX: we are still very slow particularly for dict columns
