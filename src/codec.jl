@@ -239,7 +239,7 @@ end
 #====================================================================================================
        NOTE:
 
-`decodehybrid` is pretty tricky because it is very difficult to determine how many bytes to read
+`HybridDecoder` is pretty tricky because it is very difficult to determine how many bytes to read
 for each run.  In principle the spec allows for arbitrarily many separate bit-packed runs but
 it seems unlikely that these will ever occur.  In the bit-packed case, the number of values
 is stored in multiples of 8.
@@ -252,116 +252,6 @@ but it seems worth the tiny cost in performance
 - Make sure `h` (which gives number of values to read in a run) gives `0`.  If it does,
     it's likely an indiation that we hit padding. This shouldn't happen.
 ====================================================================================================#
-
-"""
-    decodehybrid(v::AbstractVector{𝒯}, io::IO, w, ℓ; nbytes=Int(read(io, UInt32)))
-
-Decode an array of element type `𝒯` from `io` according to parquet's run-length-encoded/bit-packed
-hybrid encoding scheme as described
-[here](https://github.com/apache/parquet-format/blob/master/Encodings.md#run-length-encoding--bit-packing-hybrid-rle--3).
-
-## Arguments
-- `v`: the output vector to write to
-- `𝒯`: the element type of the decoded array.
-- `io`: the IO stream to read from.
-- `w`: the width (in bits) of elements read from either the run-length or bit-pack encoding.
-- `ℓ`: the number of values in the resulting array.
-- `nbytes`: the total number of bytes of the hybrid encoded data, excluding this number.  By default,
-    this contained in the first 4 bytes of the encoding.
-"""
-function decodehybrid!(v::AbstractVector{𝒯}, io::IO, w::Integer, ℓ::Integer, idx::Integer=1;
-                       nbytes::Integer=Int(read(io, UInt32)),
-                      ) where {𝒯}
-    p₀ = position(io)
-    λ = 0  # number of values read so far
-    while !eof(io) && λ < ℓ && position(io) - p₀ < nbytes
-        h = Int(leb128decode(UInt32, io))
-        h == 0 && break
-        if iseven(h)
-            η = min(h >> 1, ℓ - λ)
-            decoderle1!(view(v, (λ+idx):(λ+η+idx-1)), io, w, η)
-            λ += η
-        else
-            h = h >> 1
-            η = 8h*w
-            # this looks like an extra allocation but actually `w` is lazy so it shouldn't be too bad
-            u = decodebitpacked(io, 𝒯, η, w, min(ℓ - λ, 8h))
-            view(v, (λ+idx):(λ+length(u)+idx-1)) .= u
-            λ += length(u)
-        end
-    end
-    v
-end
-
-function decodehybrid_missings!(v::AbstractVector, io::IO, w::Integer, ℓ::Integer, idx::Integer=1;
-                                nbytes::Integer=Int(read(io, UInt32)),
-                               )
-    p₀ = position(io)
-    λ = 0  # number of values read so far
-    n_null = 0
-    while !eof(io) && λ < ℓ && position(io) - p₀ < nbytes
-        h = Int(leb128decode(UInt32, io))
-        h == 0 && break
-        if iseven(h)
-            η = min(h >> 1, ℓ - λ)
-            n_null += decoderle1_missings!(view(v, (λ+idx):(λ+η+idx-1)), io, w, η)
-            λ += η
-        else
-            h = h >> 1
-            η = 8h*w
-            # this looks like an extra allocation but actually `w` is lazy so it shouldn't be too bad
-            u = decodebitpacked(io, UInt32, η, w, min(ℓ - λ, 8h))
-            for (k, j) ∈ enumerate((λ+idx):(λ+length(u)+idx-1))
-                if u[k] == 0
-                    n_null += 1
-                    v[j] = missing
-                end
-            end
-            λ += length(u)
-        end
-    end
-    n_null
-end
-
-#FIX: this still doesn't work because it needs to see the elements of the output vector
-
-function decodehybrid!(𝒻, ::Type{𝒯}, v::AbstractVector, io::IO, w::Integer, ℓ::Integer, idx::Integer=1;
-                       nbytes::Integer=Int(read(io, UInt32)),
-                      ) where {𝒯}
-    p₀ = position(io)
-    λ = 0  # number of values read so far
-    while !eof(io) && λ < ℓ && position(io) - p₀ < nbytes
-        h = Int(leb128decode(UInt32, io))
-        h == 0 && break
-        if iseven(h)
-            η = min(h >> 1, ℓ - λ)
-            decoderle1!(𝒻, 𝒯, view(v, (λ+idx):(λ+η+idx-1)), io, w, η)
-            λ += η
-        else
-            h = h >> 1
-            η = 8h*w
-            # this looks like an extra allocation but actually `w` is lazy so it shouldn't be too bad
-            u = decodebitpacked(io, 𝒯, η, w, min(ℓ - λ, 8h))
-            for (k, j) ∈ enumerate((λ+idx):(λ+length(u)+idx-1))
-                @inbounds ξ = 𝒻(u[k])
-                isnothing(ξ) || (v[j] = ξ)
-            end
-            λ += length(u)
-        end
-    end
-    v
-end
-
-function decodehybrid(::Type{Vector{𝒯}}, io::IO, w::Integer, ℓ::Integer;
-                      nbytes::Integer=Int(read(io, UInt32))) where {𝒯}
-    v = Vector{𝒯}(undef, ℓ)
-    decodehybrid!(v, io, w, ℓ; nbytes)
-end
-
-
-#FIX: why the fuck is this slow for rle??? allocations??? wtf???
-# only real alternative right now looks like closures for everything
-
 struct HybridDecoder{𝒯,ℐ<:IO}
     io::ℐ
     width::Int
@@ -370,14 +260,17 @@ struct HybridDecoder{𝒯,ℐ<:IO}
     p₀::Int
 
     # you can think of this being in the state, but it's expensive to store there
-    bitpacked::Ref{BitUnpackVector{𝒯,Vector{UInt8}}}
+    bitpacked::Base.RefValue{BitUnpackVector{𝒯,Vector{UInt8}}}
 end
 
 function HybridDecoder{𝒯}(io::IO, width::Integer, ℓ::Integer; nbytes::Integer=Int(read(io, UInt32))) where {𝒯}
     HybridDecoder{𝒯,typeof(io)}(io, width, ℓ, nbytes, position(io),
-                                Ref{BitUnpackVector{𝒯,Vector{UInt8}}}(),
+                                Ref(BitUnpackVector{𝒯}()),
                                )
 end
+
+Base.eltype(hd::HybridDecoder{𝒯}) where {𝒯} = 𝒯
+Base.length(hd::HybridDecoder{𝒯}) where {𝒯} = hd.ℓ
 
 struct HybridDecoderState{𝒯}
     λ::Int

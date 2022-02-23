@@ -5,11 +5,14 @@ using QuickMenus, PrettyPrinting
 
 using Parquet2: Dataset, SchemaNode, PageIterator, Column, Page, PageLoader, RowGroup
 using Parquet2: leb128encode, leb128decode
-using Parquet2: load
+using Parquet2: load, loadallocate
 using Parquet2: Fetcher, VectorFetcher
 using Parquet2: nrowgroups
+using Parquet2: HybridDecoder
 
 using Parquet2: thriftshow
+
+using Cthulhu
 
 includet("genparquet.jl")
 
@@ -61,38 +64,30 @@ function fastparquetfile(v::AbstractVector{UInt8}; kw...)
     end
 end
 
-# for metadata comparisons...
-
-function get_column_meta(ds::Dataset)
-    ds.meta_orig.row_groups[1].columns[1]
-end
-function get_schema_node(ds::Dataset)
-    ds.meta_orig.schema[2]
-end
-function get_page(ds::Dataset)
-    c = ds[1][1]
-    pgs = collect(Parquet2.pages(c))
-    only(pgs)
+function hybrid_test_buffer()
+    [0x40; 0x00; 0x00; 0x00; 0x7f; 0xfd; fill(0xff, 62)]
 end
 
-function setup()
-    quote
-        #pyv = py_testbuffer()
-        v = testbuffer()
-
-        #pyds = Dataset(pyv)
-        #pymeta = pyds.meta_orig
-        #pyc = get_column_meta(pyds)
-        #pyn = get_schema_node(pyds)
-        #pyp = get_page(pyds)
-
-        ds = Dataset(v)
-        meta = ds.meta_orig
-        c = get_column_meta(ds)
-        n = get_schema_node(ds)
-        p = get_page(ds)
-    end
+function test_decoder(buf=hybrid_test_buffer())
+    io = IOBuffer(view(buf, :))
+    HybridDecoder{UInt32}(io, 1, 500)
 end
 
+function test(c)
+    pl = Parquet2.PageLoader(c, 1)
+    Parquet2.reset!(pl)
+    v = Vector{Union{Missing,Float64}}(undef, 500)
+    io = IOBuffer(hybrid_test_buffer())
+    @descend_code_warntype Parquet2.loaddeflevels!(v, pl)
+end
 
-#FIX: don't seem to be writing static arrays properly
+function benchtest(c)
+    @benchmark begin
+        Parquet2.loaddeflevels!(v, pl)
+    end setup=begin
+        pl = Parquet2.PageLoader(c, 1)
+        v = Parquet2.outputvector(c)
+    end evals=1
+end
+
+#FIX: figure out why the sample dataset from the issue is failing now

@@ -653,9 +653,9 @@ end
 # this always gives the length of the (decompressed) page view
 nbytes(p::Page) = p.ℓ
 
-nvalues(p::Page) = p.header.n
+nvalues(p::Page)::Int = Int(p.header.n)
 
-encoding(p::Page) = encoding(p.header)
+encoding(p::Page)::Symbol = encoding(p.header)
 
 isdictpool(p::Page) = p.header isa DictionaryPageHeader
 
@@ -792,7 +792,7 @@ juliamissingbasetype(col::Column) = _juliamissingtype(juliabasetype(col), col)
 
 Returns the number of values in the column (i.e. number of rows).
 """
-nvalues(col::Column) = col.n
+nvalues(col::Column)::Int = col.n
 
 """
     iscompressed(col::Column)
@@ -822,7 +822,7 @@ maxdeflevel(col::Column) = maxdeflevel(col.schema, col.schema_path)
 
 #TODO: this will probably need tweaks
 function shouldallocate(c::Column)
-    c.always_allocate || (juliabasetype(c) <: AbstractArray)
+    c.always_allocate || c.node.hasnulls || (juliabasetype(c) <: AbstractArray)
 end
 
 function initial_page_offset(c::Meta.Column)
@@ -1023,7 +1023,7 @@ endindex(pl::PageLoader) = endindex(pl.page)
 
 nbytes(pl::PageLoader) = nbytes(pl.page)
 
-Base.view(pl::PageLoader) = view(pl.view, (1+pl.δ):length(pl.view))
+Base.view(pl::PageLoader)::AbstractVector{UInt8} = view(pl.view, (1+pl.δ):length(pl.view))
 
 decompressedview(pl::PageLoader) = pl.column.decompressor(view(pl))
 
@@ -1041,7 +1041,7 @@ juliamissingtype(pl::PageLoader) = juliamissingtype(pl.column)
 
 juliamissingbasetype(pl::PageLoader) = juliamissingbasetype(pl.column)
 
-nvalues(pl::PageLoader) = nvalues(pl.page)
+nvalues(pl::PageLoader)::Int = nvalues(pl.page)
 
 encoding(pl::PageLoader) = encoding(pl.page)
 

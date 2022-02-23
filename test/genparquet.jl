@@ -38,11 +38,15 @@ to_pandas(tbl) = pandas.DataFrame(pandas_compat_dict(tbl))
 
 
 function save_standard_test_fastparquet(df=to_pandas(standard_test_table()))
-    fastparquet.write(testfilename(:std_fastparquet), df)
+    colnames = filter(s -> occursin("missing", s), collect(df))
+    fastparquet.write(testfilename(:std_fastparquet), df; has_nulls=colnames)
 end
 
 function save_random_test_fastparquet(df=to_pandas(random_test_table()))
-    fastparquet.write(testfilename(:rand_fastparquet), df)
+    colnames = collect(df)
+    fastparquet.write(testfilename(:rand_fastparquet), df;
+                      has_nulls=filter(s -> occursin("_missing", s), colnames),
+                     )
 end
 
 function save_standard_test_pyarrow(df=to_pandas(standard_test_table()))
@@ -76,7 +80,7 @@ function save_extra_types_pyarrow()
     set!(df, "decimals", pydecimal.Decimal.(["1.0", "2.1", "3.2", "4.3", "5.4"]))
     set!(df, "dates", [Date(1990,1,i) for i ∈ 1:5])
     set!(df, "times_of_day", [pydatetime.time(i) for i ∈ 1:5])
-    pyarrowq.write_table(pyarrow.Table.from_pandas(df), testfilename(:extra_types_pyarrow), version="2.0")
+    pyarrowq.write_table(pyarrow.Table.from_pandas(df), testfilename(:extra_types_pyarrow), version="2.6")
 end
 
 function save_hive_fastparquet()
