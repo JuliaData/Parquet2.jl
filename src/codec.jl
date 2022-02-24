@@ -73,6 +73,16 @@ end
 bitmask(::Type{𝒯}, β::Integer) where {𝒯} = bitmask(𝒯, 1, β)
 
 """
+    bitjustify(k, α, β)
+
+Move bits `α` through `β` (inclusive) to the least significant bits of an integer of type `k`.
+"""
+function bitjustify(k::Integer, α::Integer, β::Integer)
+    γ = 8sizeof(k) - β
+    (k << γ) >> (α + γ - 1)
+end
+
+"""
     bitwidth(n::Integer)
 
 Compute the width in bits needed to encode integer `n`, truncating leading zeros.  For example, `1` has a width of `1`,
@@ -319,7 +329,7 @@ function Base.iterate(hd::HybridDecoder{𝒯}, s::HybridDecoderState{𝒯}=Hybri
     else
         h = h >> 1
         η = 8h*hd.width
-        hd.bitpacked[] = decodebitpacked(hd.io, UInt32, η, hd.width, min(hd.ℓ - s.λ, 8h))
+        hd.bitpacked[] = decodebitpacked(hd.io, 𝒯, η, hd.width, min(hd.ℓ - s.λ, 8h))
         (hd.bitpacked[][1], HybridDecoderState{𝒯}(s.λ+1, s.rle_val, 0, 2))
     end
 end

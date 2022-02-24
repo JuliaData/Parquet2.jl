@@ -125,9 +125,8 @@ end
 
 # function boundary for type stability, though there are still some issues
 function _loaddict!(o::AbstractVector, lvls::AbstractVector, n::Int,
-                    w::Int, hd::HybridDecoder, k::Int=1)
-    itr = Iterators.Filter(j -> !(isassigned(o, j) && ismissing(o[j])), 1:length(o))
-    for (j, x) ∈ zip(itr, hd)
+                    w::Int, hd::HybridDecoder, oidx, k::Int=1)
+    for (j, x) ∈ zip(oidx, hd)
         o[j] = lvls[x+1]
     end
     nothing
@@ -137,7 +136,8 @@ function _loaddict!(o::AbstractVector, lvls::AbstractVector, pl::PageLoader, k::
     w = Int(leb128decode(UInt32, io))
     pl.δ += position(io)
     hd = HybridDecoder{UInt32}(io, w, pl.n_non_null; nbytes=length(view(pl)))
-    _loaddict!(o, lvls, n, w, hd, k)
+    oidx = Iterators.Filter(j -> !(isassigned(o, j) && ismissing(o[j])), 1:length(o))
+    _loaddict!(o, lvls, n, w, hd, oidx, k)
 end
 
 function loadreplevels!(v::AbstractVector, pl::PageLoader, idx::Integer=1)

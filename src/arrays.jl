@@ -25,18 +25,17 @@ function Base.getindex(v::BitUnpackVector{𝒯}, i::Int) where {𝒯}
     a₁, b₁ = fldmod1(i*v.width, 8)
     x = zero(𝒯)
     if a₀ == a₁
-        m = bitmask(UInt8, b₀, b₁)
-        return x | ((m & v.data[a₀]) >> (b₀ - 1))
+        return x | bitjustify(v.data[a₀], b₀, b₁)
     end
     ns = 0
     for α ∈ a₀:a₁
         δ = ns
         if α == a₀
             ns += 8 + 1 - b₀
-            m = (v.data[α] & bitmask(UInt8, b₀, 8)) >> (b₀ - 1)
+            m = bitjustify(v.data[α], b₀, 8)
         elseif α == a₁
             ns += b₁
-            m = v.data[α] & bitmask(UInt8, 1, b₁)
+            m = bitjustify(v.data[α], 1, b₁)
         else
             ns += 8
             m = v.data[α]
