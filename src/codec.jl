@@ -295,7 +295,9 @@ end
 
 HybridDecoderState(hd::HybridDecoder{𝒯}) where {𝒯} = HybridDecoderState{𝒯}(0, 0, 0)
 
-function Base.iterate(hd::HybridDecoder{𝒯}, s::HybridDecoderState{𝒯}=HybridDecoderState(hd)) where {𝒯}
+initstate(hd::HybridDecoder) = HybridDecoderState(hd)
+
+function Base.iterate(hd::HybridDecoder{𝒯}, s::HybridDecoderState{𝒯}=initstate(hd)) where {𝒯}
     # read all values, hit end
     s.λ ≥ hd.ℓ && return nothing
 

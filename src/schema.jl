@@ -676,6 +676,7 @@ struct ColumnData{𝒮<:ParquetBitsType,ℱ<:Fetcher}
     data_page_offset::Int
     index_page_offset::Union{Int,Nothing}
     dict_page_offset::Union{Int,Nothing}
+    encodings::Vector{Symbol}
     pages::Vector{Page}
     fetch_by_column::Bool
     compression_codec::Symbol
@@ -802,17 +803,19 @@ Whether the column is compressed.
 iscompressed(col::Column) = iscompressed(col.data)
 
 """
-    isdictencoded(col::Column)
+    encodings(col::Column)
 
-Returns true if *all* of the data in the column is dictionary encoded.  Whether this is true affects how the column
-can be loaded.  Only dictionary columns for which all data is dictionary encoded can be loaded lazily.
+Get a list of all encodings used in the column.
 """
-function isdictencoded(col::Column)
-    all(pages(col)) do p
-        enc = encoding(p)
-        p.header isa DictionaryPageHeader || enc ∈ (:plain_dictionary, :rle_dictionary)
-    end
-end
+encodings(col::Column) = isnothing(col.data) ? Symbol[] : col.data.encodings
+
+"""
+    hasdictencoding(col::Column)
+
+Returns `true` if *any* of the pages in the column use dictionary encoding, else false.  This is used
+to determine whether the column needs to allocate the dictionary pool.
+"""
+hasdictencoding(col::Column) = any(enc -> enc ∈ (:rle_dictionary, :plain_dictionary), encodings(col))
 
 # this only works from the root node for now
 SchemaNode(r::SchemaNode, col::Column) = r[col.schema_path]
@@ -852,12 +855,14 @@ function columndata(v::CacheVector, mc::Meta.Column, elsize::Integer; read_opts:
     s = parqbasetype(m._type, elsize)
     cmp = getcompressor(m.codec)
     dcmp = getdecompressor(m.codec)
+    encs = map(enc -> thriftenum(Meta.Encoding, enc), m.encodings)
     ColumnData{typeof(s),fetchertype(v)}(s, v, initial_page_offset(mc)+1,
                                          m.total_uncompressed_size,
                                          m.total_compressed_size,
                                          m.data_page_offset,
                                          thriftget(mc, :index_page_offset, nothing),
                                          thriftget(mc, :dict_page_offset, nothing),
+                                         encs,
                                          Page[],
                                          read_opts.fetch_by_column,
                                          getcodecname(m.codec), dcmp, cmp
@@ -921,8 +926,8 @@ Object for iterating through pages of a column.  Executing the iteration is esse
 and may invoke reading from the data source.  Normally once a full iteration has been performed `Page` objects
 are stored by the `Column` making future access cheaper and this object can be discarded.
 """
-struct PageIterator
-    col::Column
+struct PageIterator{𝒞<:Column}
+    col::𝒞
 end
 
 filepath(piter::PageIterator) = filepath(piter.col)
@@ -972,7 +977,7 @@ called by this in cases where pages are not already discovered.
 """
 function pages(col::Column)
     if isnothing(col.data)
-        nothing
+        Page[]
     elseif isempty(col.data.pages)
         pages!(col)
     else
@@ -994,23 +999,23 @@ npages(col::Column) = length(pages(col))
 Object which wraps a [`Column`](@ref) and [`Page`](@ref) for loading data.  This is the object from which
 all parquet data beneath the metadata is ultimately loaded.
 """
-mutable struct PageLoader{𝒯<:ParquetType,𝒮<:ParquetBitsType,ℱ,
-                          ℰ,ℋ<:PageHeader,𝒱<:AbstractVector{UInt8}}
+struct PageLoader{𝒯<:ParquetType,𝒮<:ParquetBitsType,ℱ,
+                  ℰ,ℋ<:PageHeader,𝒱<:AbstractVector{UInt8}}
     column::Column{𝒯,𝒮,ℱ}
     page::Page{ℰ,ℋ}
     view::𝒱
-    δ::Int
-    n_non_null::Int
+    δ::RefValue{Int}
+    n_non_null::RefValue{Int}
 
     function PageLoader(col::Column{𝒯,𝒮,ℱ}, p::Page{ℰ,ℋ}) where {𝒯,𝒮,ℱ,ℰ,ℋ}
         v = col.data.decompressor(view(p))
-        new{𝒯,𝒮,ℱ,ℰ,ℋ,typeof(v)}(col, p, v, 0, nvalues(p))
+        new{𝒯,𝒮,ℱ,ℰ,ℋ,typeof(v)}(col, p, v, Ref(0), Ref(nvalues(p)))
     end
 end
 
 function reset!(pl::PageLoader)
-    pl.δ = 0
-    pl.n_non_null = nvalues(pl.page)
+    pl.δ[] = 0
+    pl.n_non_null[] = nvalues(pl.page)
     pl
 end
 
@@ -1023,7 +1028,7 @@ endindex(pl::PageLoader) = endindex(pl.page)
 
 nbytes(pl::PageLoader) = nbytes(pl.page)
 
-Base.view(pl::PageLoader)::AbstractVector{UInt8} = view(pl.view, (1+pl.δ):length(pl.view))
+Base.view(pl::PageLoader)::AbstractVector{UInt8} = view(pl.view, (1+pl.δ[]):length(pl.view))
 
 decompressedview(pl::PageLoader) = pl.column.decompressor(view(pl))
 
@@ -1049,12 +1054,30 @@ isdictencoded(pl::PageLoader) = encoding(pl) ∈ (:plain_dictionary, :rle_dictio
 
 isdictpool(pl::PageLoader) = isdictpool(pl.page)
 
+isdictrefs(pl::PageLoader) = !isdictpool(pl) && isdictencoded(pl)
+
 hasdeflevels(pl::PageLoader, md::Integer=maxdeflevel(pl)) = md ≥ 1 && !isdictpool(pl)
 
 # this might seem pedantic but seeing "hasdeflevels" just confuses the piss out of me
 hasmissings(pl::PageLoader) = hasdeflevels(pl)
 
 hasreplevels(pl::PageLoader, mr::Integer=maxreplevel(pl)) = mr ≥ 1 && !isdictpool(pl)
+
+"""
+    pageloaders(col)
+
+Return an iterator over `PageLoader` objects for each page in `col`.  Pages are constructed on iteration calls.
+
+If `pages(col)` is already cached, it will be deleted and re-created.
+"""
+function pageloaders(col::Column)
+    isnothing(col.data) && return Page[]
+    isempty(col.data.pages) || empty!(col.data.pages)
+    Iterators.map(PageIterator(col)) do p
+        push!(col.data.pages, p)
+        PageLoader(col, p)
+    end
+end
 
 
 """

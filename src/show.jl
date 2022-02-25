@@ -50,7 +50,7 @@ function Base.show(io::IO, c::Column)
             printstyled(io, "[pages not loaded]")
         else
             printstyled(io, "[$(length(c.data.pages)) pages]", color=:magenta)
-            isdictencoded(c) && print(io, "  (dict encoded)")
+            hasdictencoding(c) && print(io, "  (dict encoded)")
         end
     end
 end

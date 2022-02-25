@@ -11,6 +11,8 @@ using BitIntegers, Thrift, LRUCache, FillArrays, OrderedCollections, DecFP, JSON
 #compression codecs
 using Snappy, CodecZlib, CodecZstd
 
+using Base: RefValue
+
 using LazyArrays: BroadcastArray
 using SentinelArrays: ChainedVector
 
