@@ -92,9 +92,9 @@ end
 #====================================================================================================
     Performance progress:
 
-A little bit faster in the best cases, but the really big dict encoded cols are still insanely
-slow...
+HybridIterator is definitely faster but we are still worryingly slower than Parquet.jl for the
+problematic test case...
 
-might be as simple as being due toe excessive strings loading, but the non-string columns are
-not exactly fast either
+Pretty stumped at this point, will have to re-do all the microbenches, but I'm not sure what
+to do at this point other than elide all the string allocations.
 ====================================================================================================#
