@@ -8,7 +8,6 @@ using Parquet2: leb128encode, leb128decode
 using Parquet2: load
 using Parquet2: Fetcher, VectorFetcher
 using Parquet2: nrowgroups
-using Parquet2: HybridDecoder
 
 using Parquet2: thriftshow
 

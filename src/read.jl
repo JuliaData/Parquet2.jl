@@ -56,19 +56,21 @@ end
 Base.count(::typeof(!ismissing), v::VectorWithStatistics) = length(v) - count(ismissing, v)
 
 
-mutable struct ColumnOutput{𝒞<:Column,𝒯,ℳ}
+mutable struct ColumnAllocLoader{𝒞<:Column,𝒯,ℳ}
     column::𝒞
     values::Vector{𝒯}
     pool::Vector{ℳ}
     k::Int  # current index
 end
 
-pageloaders(co::ColumnOutput) = pageloaders(co.column)
+pageloaders(co::ColumnAllocLoader) = pageloaders(co.column)
 
-function ColumnOutput(c::Column)
+reset!(co::ColumnAllocLoader) = (co.k = 1; co)
+
+function ColumnAllocLoader(c::Column)
     vals = outputvector(c)
     pool = poolvector(c)
-    ColumnOutput{typeof(c),eltype(vals),eltype(pool)}(c, vals, pool, 1)
+    ColumnAllocLoader{typeof(c),eltype(vals),eltype(pool)}(c, vals, pool, 1)
 end
 
 
@@ -116,33 +118,54 @@ function _loadplain_bytearrays!(o::AbstractVector{Union{𝒯,Missing}}, k::Integ
 end
 
 function _loadbits_refs!(o::AbstractVector{Union{𝒯,Missing}}, k::Integer, n::Integer, p::AbstractVector,
-                         hd::HybridDecoder) where {𝒯}
-    for x ∈ hd
-        while isassigned(o, k) && ismissing(o[k])
+                         hi::HybridIterator) where {𝒯}
+    for r ∈ hi
+        for x ∈ r
+            while isassigned(o, k) && ismissing(o[k])
+                k += 1
+            end
+            o[k] = p[x + 1]
             k += 1
         end
-        o[k] = p[x+1]
-        k += 1
     end
     k
 end
-function _loadbits_refs!(o::AbstractVector, k::Integer, n::Integer, p::AbstractVector, hd::HybridDecoder)
-    for x ∈ hd
-        o[k] = p[x+1]
-        k += 1
+function _loadbits_refs!(o::AbstractVector, k::Integer, n::Integer, p::AbstractVector, hi::HybridIterator)
+    for r ∈ hi
+        view(o, k:(k+length(r)-1)) .= getindex.((p,), r .+ 1)
+        k += length(r)
     end
     k
 end
 
-function _load_def_levels!(o::AbstractVector, k::Integer, hd::HybridDecoder)
-    n = 0
-    for (j, x) ∈ enumerate(hd)
+function _fillmissings!(o::AbstractVector, k::Integer, r::AbstractVector)
+    n = 0  # count missing
+    for (j, x) ∈ enumerate(r)
         if iszero(x)
             o[k+j-1] = missing
             n += 1
         end
     end
     n
+end
+
+function _loaddeflevels!(o::AbstractVector, k::Integer, hi::HybridIterator)
+    n = 0  # count missing
+    for r ∈ hi
+        isempty(r) && continue
+        if r isa Fill
+            # only need to do anything at all if these are zeros
+            if r[1] == 0
+                view(o, k:(k+length(r)-1)) .= missing
+                n += length(r)
+            end
+            k += length(r)
+        else
+            n += _fillmissings!(o, k, r)
+            k += length(r)
+        end
+    end
+    k, n
 end
 
 function _loadplain!(o::AbstractVector, k::Integer, v::AbstractVector, n::Integer,
@@ -170,21 +193,21 @@ function _checkreplevels(pl::PageLoader)
     nothing
 end
 
-function _loaddeflevels!(co::ColumnOutput, pl::PageLoader, io::IO=IOBuffer(view(pl)))
+function _loaddeflevels!(co::ColumnAllocLoader, pl::PageLoader, v::AbstractVector=view(pl))
     m = maxdeflevel(pl)
     n = nvalues(pl)
     if !hasdeflevels(pl, m)
         pl.n_non_null[] = n
         return nothing
     end
-    hd = HybridDecoder{UInt32}(io, bitwidth(m), n)
-    n_null = _load_def_levels!(co.values, co.k, hd)
-    pl.δ[] += position(io)
+    hi = HybridIterator{UInt32}(v, 1, bitwidth(m), n)
+    _, n_null = _loaddeflevels!(co.values, co.k, hi)
+    pl.δ[] += hi.nbytes + 4  # the 4 is from reading the number of bytes
     pl.n_non_null[] = n - n_null
     nothing
 end
 
-function _loadpool!(co::ColumnOutput, pl::PageLoader)
+function _loadpool!(co::ColumnAllocLoader, pl::PageLoader)
     k = length(co.pool) + 1
     n = nvalues(pl)
     v = view(pl)
@@ -193,16 +216,17 @@ function _loadpool!(co::ColumnOutput, pl::PageLoader)
     _loadplain!(co.pool, k, v, n, parqtype(pl), parqbasetype(pl), juliabasetype(pl))
 end
 
-function _loadrefs!(co::ColumnOutput, pl::PageLoader, io::IO=IOBuffer(view(pl)))
+function _loadrefs!(co::ColumnAllocLoader, pl::PageLoader, v::AbstractVector=view(pl))
     n = pl.n_non_null[]
-    w = Int(leb128decode(UInt32, io))
-    pl.δ[] += 4
-    hd = HybridDecoder{UInt32}(io, w, n; nbytes=bytesavailable(io))
-    co.k = _loadbits_refs!(co.values, co.k, nvalues(pl), co.pool, hd)
+    w, δ = leb128decode(UInt32, v, 1)
+    w = Int(w)
+    pl.δ[] += δ - 1
+    hi = HybridIterator{UInt32}(v, δ, w, n, length(v)-δ)
+    co.k = _loadbits_refs!(co.values, co.k, nvalues(pl), co.pool, hi)
     nothing
 end
 
-function _loadplain!(co::ColumnOutput, pl::PageLoader)
+function _loadplain!(co::ColumnAllocLoader, pl::PageLoader)
     n = nvalues(pl)
     _loadplain!(co.values, co.k, view(pl), n, parqtype(pl), parqbasetype(pl), juliabasetype(pl);
                 n_non_null=pl.n_non_null[],
@@ -210,7 +234,7 @@ function _loadplain!(co::ColumnOutput, pl::PageLoader)
     co.k += n
 end
 
-function load!(co::ColumnOutput, pl::PageLoader)
+function load!(co::ColumnAllocLoader, pl::PageLoader)
     reset!(pl)
     _checkreplevels(pl)
     _loaddeflevels!(co, pl)
@@ -267,7 +291,7 @@ end
 
 poolvector(c::Column) = Vector{juliatype(c)}()
 
-function load!(co::ColumnOutput)
+function load!(co::ColumnAllocLoader)
     for pl ∈ pageloaders(co)
         load!(co, pl)
     end
@@ -293,7 +317,7 @@ function load(c::Column)
     end
     try
         (juliamissingtype(c) ≡ Missing) && return Fill(missing, nvalues(c))
-        co = ColumnOutput(c)
+        co = ColumnAllocLoader(c)
         load!(co)
         o = co.values
         has_any_statistics(c.statistics) && (o = VectorWithStatistics(c.statistics, o))

@@ -131,22 +131,34 @@ function leb128encode(io::IO, n::Unsigned)
 end
 
 """
-    leb128decode(𝒯, v)
+    leb128decode(𝒯, v, k)
+
+Decode `v` (from index `k`) to an integer of type `𝒯 <: Unsigned` according to the
+[LEB128](https://en.wikipedia.org/wiki/LEB128) encoding scheme.
+
+Returns `o, j` where `o` is the decoded value and `j` is the index of `v` *after* reading
+(i.e. the encoded byte is contained in data from `k` to `j-1` inclusive).
+"""
+function leb128decode(::Type{𝒯}, v::AbstractVector{UInt8}, k::Integer=1) where {𝒯<:Unsigned}
+    o = zero(𝒯)
+    δ = 0
+    j = k
+    while j ≤ length(v)
+        b = v[j]
+        o = o | ((𝒯(0x7f) & b) << δ)
+        j += 1
+        (0x80 & b) == 0 && break
+        δ += 7
+    end
+    o, j
+end
+
+"""
     leb128decode(𝒯, io)
 
 Decode `v` to an integer of type `𝒯 <: Unsigned` according to the
 [LEB128](https://en.wikipedia.org/wiki/LEB128) encoding scheme.
 """
-function leb128decode(::Type{𝒯}, v::AbstractVector{UInt8}) where {𝒯<:Unsigned}
-    o = zero(𝒯)
-    δ = 0
-    for b ∈ v
-        o = o | ((𝒯(0x7f) & b) << δ)
-        (0x80 & b) == 0 && break
-        δ += 7
-    end
-    o
-end
 function leb128decode(::Type{𝒯}, io::IO) where {𝒯<:Unsigned}
     o = zero(𝒯)
     δ = 0
@@ -195,57 +207,6 @@ function writefixed(io::IO, x::Integer)
     nb
 end
 
-"""
-    decodebitpacked(io, 𝒯, η, w, ℓ=fld(8*cld(η, 8), w))
-
-Read `η` bits from `io` and decode bit-packed data of type `𝒯` with bit-width `w` and `ℓ` values.
-"""
-function decodebitpacked(io::IO, ::Type{𝒯}, η::Integer, w::Integer, ℓ::Integer=fld(8*cld(η, 8), w)) where {𝒯}
-    BitUnpackVector{𝒯}(read(io, cld(η, 8)), w, ℓ)
-end
-
-"""
-    decoderle1(io::IO, 𝒯, w, η)
-
-Decode a single run of `η` run-length-encoded values from `io` with bit width `w`.
-`𝒯` is the type of the decoded values.
-"""
-decoderle1(io::IO, ::Type{𝒯}, w::Integer, η::Integer) where {𝒯} = Fill(readfixed(io, 𝒯, cld(w, 8)), η)
-
-encoderle1(io::IO, x::Integer) = writefixed(io, x)
-
-"""
-    decoderle1!(v, io, w, η)
-
-Decode a single run of `η` run-length-encoded values from `io` with bit width `w` and store them in `v`.
-Note this fills *all* elemsnts of `v` so it should be appropriately sized.
-"""
-function decoderle1!(v::AbstractVector{𝒯}, io::IO, w::Integer, η::Integer) where {𝒯}
-    v .= readfixed(io, 𝒯, cld(w, 8))
-end
-
-"""
-    decoderle1_missings!(v, io, w, η)
-
-Decode a single run of `η` run-lengt-encoded values from `io` with bit width `w`.  If the result is 0,
-store `missing` in the output array `v`.
-"""
-function decoderle1_missings!(v::AbstractVector, io::IO, w::Integer, η::Integer)
-    if iszero(readfixed(io, UInt32, cld(w, 8)))
-        v .= missing
-        length(v)
-    else
-        0
-    end
-end
-
-function decoderle1!(𝒻, ::Type{𝒯}, v::AbstractVector, io::IO, w::Integer, η::Integer) where {𝒯}
-    x = readfixed(io, 𝒯, cld(w, 8))
-    ξ = 𝒻(x)
-    isnothing(ξ) && return
-    v .= ξ
-end
-
 #====================================================================================================
        NOTE:
 
@@ -262,79 +223,64 @@ but it seems worth the tiny cost in performance
 - Make sure `h` (which gives number of values to read in a run) gives `0`.  If it does,
     it's likely an indiation that we hit padding. This shouldn't happen.
 ====================================================================================================#
-struct HybridDecoder{𝒯,ℐ<:IO}
-    io::ℐ
+struct HybridIterator{𝒯,𝒱<:AbstractVector{UInt8}}
+    v::𝒱
     width::Int
     ℓ::Int
     nbytes::Int
-    p₀::Int
-
-    # you can think of this being in the state, but it's expensive to store there
-    bitpacked::Base.RefValue{BitUnpackVector{𝒯,Vector{UInt8}}}
+    k₀::Int
 end
 
-function HybridDecoder{𝒯}(io::IO, width::Integer, ℓ::Integer; nbytes::Integer=Int(read(io, UInt32))) where {𝒯}
-    HybridDecoder{𝒯,typeof(io)}(io, width, ℓ, nbytes, position(io),
-                                Ref(BitUnpackVector{𝒯}()),
-                               )
+function HybridIterator{𝒯}(v::AbstractVector, k::Integer, w::Integer, ℓ::Integer, nbytes::Integer) where {𝒯}
+    HybridIterator{𝒯,typeof(v)}(v, w, ℓ, nbytes, k)
+end
+function HybridIterator{𝒯}(v::AbstractVector, k::Integer, w::Integer, ℓ::Integer) where {𝒯}
+    nbytes = reinterpret(UInt32, view(v, k:(k+4-1)))[1]
+    HybridIterator{𝒯}(v, k+4, w, ℓ, nbytes)
 end
 
-Base.eltype(hd::HybridDecoder{𝒯}) where {𝒯} = 𝒯
-Base.length(hd::HybridDecoder{𝒯}) where {𝒯} = hd.ℓ
+BitUnpackVector(hi::HybridIterator{𝒯,𝒱}, idx) where {𝒯,𝒱} = BitUnpackVector{𝒯}(view(hi.v, idx), hi.width)
 
-struct HybridDecoderState{𝒯}
+struct HybridState
     λ::Int
-    rle_val::𝒯
-    rle_remaining::Int
-    bp_idx::Int
-
-    function HybridDecoderState{𝒯}(λ::Integer, rle_val, rle_remaining::Integer=0, bp_idx::Integer=0) where {𝒯}
-        new{𝒯}(λ, rle_val, rle_remaining, bp_idx)
-    end
+    k::Int
 end
 
-HybridDecoderState(hd::HybridDecoder{𝒯}) where {𝒯} = HybridDecoderState{𝒯}(0, 0, 0)
+HybridState(hi::HybridIterator) = HybridState(0, hi.k₀)
 
-initstate(hd::HybridDecoder) = HybridDecoderState(hd)
+# this is a little scary
+function Base.eltype(hi::HybridIterator{𝒯}) where {𝒯}
+    Union{Fill{𝒯,1,Tuple{Base.OneTo{Int}}},typeof(BitUnpackVector(hi, 1:0))}
+end
+Base.IteratorSize(::Type{<:HybridIterator}) = Base.SizeUnknown()
 
-function Base.iterate(hd::HybridDecoder{𝒯}, s::HybridDecoderState{𝒯}=initstate(hd)) where {𝒯}
-    # read all values, hit end
-    s.λ ≥ hd.ℓ && return nothing
+function Base.iterate(hi::HybridIterator{𝒯}, s::HybridState=HybridState(hi)) where {𝒯}
+    s.λ ≥ hi.ℓ && return nothing
 
-    # we are in middle of a bitpack vector
-    if s.bp_idx > 0
-        idx = s.bp_idx + 1
-        if idx > length(hd.bitpacked[])
-            return (hd.bitpacked[][s.bp_idx], HybridDecoderState{𝒯}(s.λ+1, s.rle_val, s.rle_remaining))
-        else
-            return (hd.bitpacked[][s.bp_idx], HybridDecoderState{𝒯}(s.λ+1, s.rle_val, s.rle_remaining, idx))
-        end
-    end
+    s.k - hi.k₀ < hi.nbytes || return nothing
 
-    # we are in middle of run
-    if s.rle_remaining > 0
-        return (s.rle_val, HybridDecoderState{𝒯}(s.λ+1, s.rle_val, s.rle_remaining-1))
-    end
+    h, k = leb128decode(UInt32, hi.v, s.k)
+    h = Int(h)
 
-    # hit end buffer end condition
-    if eof(hd.io) || (position(hd.io) - hd.p₀ ≥ hd.nbytes)
-        return nothing
-    end
-
-    h = Int(leb128decode(UInt32, hd.io))
     h == 0 && return nothing
+
     if iseven(h)
-        η = min(h >> 1, hd.ℓ - s.λ)
-        x = readfixed(hd.io, 𝒯, cld(hd.width, 8))
-        # what's returning now is first value so we have η-1 left
-        (x, HybridDecoderState{𝒯}(s.λ+1, x, η-1))
+        η = min(h >> 1, hi.ℓ - s.λ)  # run length
+        δ = cld(hi.width, 8)
+        x = readfixed(hi.v, 𝒯, δ, k)
+        k += δ
+        (Fill(x, η), HybridState(s.λ+η, k))
     else
         h = h >> 1
-        η = 8h*hd.width
-        hd.bitpacked[] = decodebitpacked(hd.io, 𝒯, η, hd.width, min(hd.ℓ - s.λ, 8h))
-        (hd.bitpacked[][1], HybridDecoderState{𝒯}(s.λ+1, s.rle_val, 0, 2))
+        η = 8h*hi.width  # number of *bits* of upcoming bitpack
+        ℓ = min(hi.ℓ - s.λ, 8h)  # length in number of values of upcoming bitpack
+        δ = cld(η, 8)  # number of *bytes* of upcoming bitpack
+        bp = BitUnpackVector{𝒯}(view(hi.v, k:(k+δ-1)), hi.width, min(hi.ℓ - s.λ, 8h))
+        k += δ
+        (bp, HybridState(s.λ + ℓ, k))
     end
 end
+
 
 """
     encodehybrid_bitpacked(io::IO, v::AbstractVector, w=bitwidth(maximum(v)); write_preface=true, additional_bytes=0)
