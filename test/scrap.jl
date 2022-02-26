@@ -95,6 +95,8 @@ end
 HybridIterator is definitely faster but we are still worryingly slower than Parquet.jl for the
 problematic test case...
 
-Pretty stumped at this point, will have to re-do all the microbenches, but I'm not sure what
+Looks like there are still excessive allocations, 500 MB more than Parquet.jl on whole dataset.
+
+Otherwise, pretty stumped at this point, will have to re-do all the microbenches, but I'm not sure what
 to do at this point other than elide all the string allocations.
 ====================================================================================================#
