@@ -1,13 +1,12 @@
 using Parquet2, Tables, FilePathsBase
 const Meta = Parquet2.Meta
-using BenchmarkTools, QuickMenus
+using BenchmarkTools, QuickMenus, Cthulhu
 
-using Parquet2: Dataset, Column, ColumnAllocLoader, PageLoader, HybridDecoder
+using Parquet2: Dataset, Column, ColumnAllocLoader, PageLoader, HybridIterator
 using Parquet2: load, load!, pageloaders, pages!, pages, outputvector, reset!
-using Parquet2: maxdeflevel, nvalues, hasdeflevels, bitwidth
-using Parquet2: _loaddeflevels!, _load_def_levels!
-
-using Parquet2: HybridIterator, Fill
+using Parquet2: maxdeflevel, nvalues, hasdeflevels, bitwidth, isdictpool, isdictrefs
+using Parquet2: leb128decode
+using Parquet2: _loaddeflevels!, _loadrefs!, _loadbits_refs!
 
 
 testdataset(fname="testfile.parq") = Dataset(fname)
@@ -22,83 +21,36 @@ function getproblemdata(c=testcolumn())
     co, pl2
 end
 
-function extract_hybrid_buffer(c::Column)
+function wtf(c)
     co, pl = getproblemdata(c)
-    n = nvalues(pl)
-    # this is a length 4194304 of all 1's
-    n, view(pl)
+    _loaddeflevels!(co, pl)
+    # from _loadrefs!
+    v = view(pl)
+    n = pl.n_non_null[]
+    w, δ = leb128decode(UInt32, v, 1)
+    pl.δ[] += δ - 1
+    hi = HybridIterator{UInt32}(v, δ, w, n, length(v)-δ)
+    N = nvalues(pl)
+    @descend _loadbits_refs!(co.values, co.k, N, co.pool, hi)
 end
-
-function hybrid_bench_decoder(c::Column)
-    n, buf = extract_hybrid_buffer(c)
-    hd = HybridDecoder{UInt32}(IOBuffer(buf), 1, n)
-end
-
-function bench_hybrid_buffer(c::Column)
-    @benchmark begin
-        collect(hd)
-    end setup=begin
-        hd = hybrid_bench_decoder($c)
-    end evals=1
-end
-
-function iobench_contig()
-    v = zeros(UInt8, 10^5)
-    @benchmark begin
-        read(io, 10^5)
-        i = 1
-        while i < 10^5
-            i += 1
-        end
-    end setup=begin
-        io = IOBuffer($v)
-    end evals=1
-end
-
-function iobench()
-    v = zeros(UInt8, 10^5)
-    @benchmark begin
-        for i ∈ 1:10^5
-            read(io, UInt8)
-        end
-    end setup=begin
-        io = IOBuffer($v)
-    end evals=1
-end
-
-
-
-# yes, this is blazing fast
-function benchbuffreading(pl)
-    @benchmark begin
-        #read(io, 64)
-        for i ∈ 1:64
-            read(io, UInt8)
-        end
-    end setup=begin
-        io = IOBuffer(view($pl))
-    end evals=1
-end
-
 
 testing() = quote
     c = testcolumn()
 
     @benchmark begin
-        _load_def_levels!(co.values, co.k, hd)
+        _loadbits_refs!(co.values, co.k, N, co.pool, hi)
     end setup=begin
         co, pl = getproblemdata($c)
-        io = IOBuffer(view(pl))
-        m = maxdeflevel(pl)
-        n = nvalues(pl)
-        if !hasdeflevels(pl, m)
-            pl.n_non_null[] = n
-            return nothing
-        end
-        hd = HybridDecoder{UInt32}(io, bitwidth(m), n)
+        _loaddeflevels!(co, pl)
+        # from _loadrefs!
+        v = view(pl)
+        n = pl.n_non_null[]
+        w, δ = leb128decode(UInt32, v, 1)
+        pl.δ[] += δ - 1
+        hi = HybridIterator{UInt32}(v, δ, w, n, length(v)-δ)
+        N = nvalues(pl)
     end evals=1
 end
 
-
-#FIX: I know what's happening... reading small amounts form IOBuffer is very slow,
-# need to do everything on a vector
+#FIX: looks like _loadbits_refs is really slow and it seems very suspiciously like a type stability
+#isue... tried an explicit union type HybridRun but can't fix it yet

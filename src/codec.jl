@@ -223,7 +223,9 @@ but it seems worth the tiny cost in performance
 - Make sure `h` (which gives number of values to read in a run) gives `0`.  If it does,
     it's likely an indiation that we hit padding. This shouldn't happen.
 ====================================================================================================#
-struct HybridIterator{𝒯,𝒱<:AbstractVector{UInt8}}
+
+# 𝒲 is the type of the view of 𝒱 (may not be easy to infer if 𝒱 is a view
+struct HybridIterator{𝒯,𝒱<:AbstractVector{UInt8},𝒲<:AbstractVector}
     v::𝒱
     width::Int
     ℓ::Int
@@ -232,7 +234,8 @@ struct HybridIterator{𝒯,𝒱<:AbstractVector{UInt8}}
 end
 
 function HybridIterator{𝒯}(v::AbstractVector, k::Integer, w::Integer, ℓ::Integer, nbytes::Integer) where {𝒯}
-    HybridIterator{𝒯,typeof(v)}(v, w, ℓ, nbytes, k)
+    ω = view(v, 1:0)  # we do this purely to determine the type of the view
+    HybridIterator{𝒯,typeof(v),typeof(ω)}(v, w, ℓ, nbytes, k)
 end
 function HybridIterator{𝒯}(v::AbstractVector, k::Integer, w::Integer, ℓ::Integer) where {𝒯}
     nbytes = reinterpret(UInt32, view(v, k:(k+4-1)))[1]
@@ -248,10 +251,16 @@ end
 
 HybridState(hi::HybridIterator) = HybridState(0, hi.k₀)
 
-# this is a little scary
-function Base.eltype(hi::HybridIterator{𝒯}) where {𝒯}
-    Union{Fill{𝒯,1,Tuple{Base.OneTo{Int}}},typeof(BitUnpackVector(hi, 1:0))}
+struct HybridRun{𝒯,𝒲}
+    rle::Union{Nothing,Fill{𝒯,1,Tuple{Base.OneTo{Int}}}}
+    bitpack::Union{Nothing,BitUnpackVector{𝒯,𝒲}}
 end
+
+HybridRun(hi::HybridIterator{𝒯,𝒱,𝒲}, v::Fill) where {𝒯,𝒱,𝒲} = HybridRun{𝒯,𝒲}(v, nothing)
+HybridRun(hi::HybridIterator{𝒯,𝒱,𝒲}, v::BitUnpackVector) where {𝒯,𝒱,𝒲} = HybridRun{𝒯,𝒲}(nothing, v)
+
+# this is a little scary
+Base.eltype(hi::HybridIterator{𝒯,𝒱,𝒲}) where {𝒯,𝒱,𝒲} = HybridRun{𝒯,𝒲}
 Base.IteratorSize(::Type{<:HybridIterator}) = Base.SizeUnknown()
 
 function Base.iterate(hi::HybridIterator{𝒯}, s::HybridState=HybridState(hi)) where {𝒯}
@@ -269,7 +278,7 @@ function Base.iterate(hi::HybridIterator{𝒯}, s::HybridState=HybridState(hi)) 
         δ = cld(hi.width, 8)
         x = readfixed(hi.v, 𝒯, δ, k)
         k += δ
-        (Fill(x, η), HybridState(s.λ+η, k))
+        (HybridRun(hi, Fill(x, η)), HybridState(s.λ+η, k))
     else
         h = h >> 1
         η = 8h*hi.width  # number of *bits* of upcoming bitpack
@@ -277,7 +286,7 @@ function Base.iterate(hi::HybridIterator{𝒯}, s::HybridState=HybridState(hi)) 
         δ = cld(η, 8)  # number of *bytes* of upcoming bitpack
         bp = BitUnpackVector{𝒯}(view(hi.v, k:(k+δ-1)), hi.width, min(hi.ℓ - s.λ, 8h))
         k += δ
-        (bp, HybridState(s.λ + ℓ, k))
+        (HybridRun(hi, bp), HybridState(s.λ + ℓ, k))
     end
 end
 
