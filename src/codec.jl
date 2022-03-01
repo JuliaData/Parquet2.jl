@@ -251,14 +251,6 @@ end
 
 HybridState(hi::HybridIterator) = HybridState(0, hi.k₀)
 
-struct HybridRun{𝒯,𝒲}
-    rle::Union{Nothing,Fill{𝒯,1,Tuple{Base.OneTo{Int}}}}
-    bitpack::Union{Nothing,BitUnpackVector{𝒯,𝒲}}
-end
-
-HybridRun(hi::HybridIterator{𝒯,𝒱,𝒲}, v::Fill) where {𝒯,𝒱,𝒲} = HybridRun{𝒯,𝒲}(v, nothing)
-HybridRun(hi::HybridIterator{𝒯,𝒱,𝒲}, v::BitUnpackVector) where {𝒯,𝒱,𝒲} = HybridRun{𝒯,𝒲}(nothing, v)
-
 # this is a little scary
 Base.eltype(hi::HybridIterator{𝒯,𝒱,𝒲}) where {𝒯,𝒱,𝒲} = HybridRun{𝒯,𝒲}
 Base.IteratorSize(::Type{<:HybridIterator}) = Base.SizeUnknown()
@@ -278,7 +270,7 @@ function Base.iterate(hi::HybridIterator{𝒯}, s::HybridState=HybridState(hi)) 
         δ = cld(hi.width, 8)
         x = readfixed(hi.v, 𝒯, δ, k)
         k += δ
-        (HybridRun(hi, Fill(x, η)), HybridState(s.λ+η, k))
+        (Fill(x, η), HybridState(s.λ+η, k))
     else
         h = h >> 1
         η = 8h*hi.width  # number of *bits* of upcoming bitpack
@@ -286,7 +278,7 @@ function Base.iterate(hi::HybridIterator{𝒯}, s::HybridState=HybridState(hi)) 
         δ = cld(η, 8)  # number of *bytes* of upcoming bitpack
         bp = BitUnpackVector{𝒯}(view(hi.v, k:(k+δ-1)), hi.width, min(hi.ℓ - s.λ, 8h))
         k += δ
-        (HybridRun(hi, bp), HybridState(s.λ + ℓ, k))
+        (bp, HybridState(s.λ + ℓ, k))
     end
 end
 

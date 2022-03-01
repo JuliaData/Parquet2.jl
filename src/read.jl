@@ -117,12 +117,11 @@ function _loadplain_bytearrays!(o::AbstractVector{Union{𝒯,Missing}}, k::Integ
     nothing
 end
 
-#FIX: this is slow... looks like there is type stability, not splitting union right probably...
-# still slow with HybridRun object...
+#FIX: this is slow... no clue why...
+# bitunpacking definitely looks more problematic than the RLE
 function _loadbits_refs!(o::AbstractVector{Union{𝒯,Missing}}, k::Integer, n::Integer, p::AbstractVector,
                          hi::HybridIterator) where {𝒯}
     for r ∈ hi
-        r = isnothing(r.rle) ? r.bitpack : r.rle
         for x ∈ r
             while isassigned(o, k) && ismissing(o[k])
                 k += 1
@@ -135,7 +134,6 @@ function _loadbits_refs!(o::AbstractVector{Union{𝒯,Missing}}, k::Integer, n::
 end
 function _loadbits_refs!(o::AbstractVector, k::Integer, n::Integer, p::AbstractVector, hi::HybridIterator)
     for r ∈ hi
-        r = isnothing(r.rle) ? r.bitpack : r.rle
         view(o, k:(k+length(r)-1)) .= getindex.((p,), r .+ 1)
         k += length(r)
     end
@@ -156,7 +154,6 @@ end
 function _loaddeflevels!(o::AbstractVector, k::Integer, hi::HybridIterator)
     n = 0  # count missing
     for r ∈ hi
-        r = isnothing(r.rle) ? r.bitpack : r.rle
         isempty(r) && continue
         if r isa Fill
             # only need to do anything at all if these are zeros
@@ -297,6 +294,7 @@ end
 poolvector(c::Column) = Vector{juliatype(c)}()
 
 function load!(co::ColumnAllocLoader)
+    #TODO: this should be parallelizable
     for pl ∈ pageloaders(co)
         load!(co, pl)
     end

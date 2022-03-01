@@ -1,9 +1,9 @@
 using Parquet2, Tables, FilePathsBase
 const Meta = Parquet2.Meta
-using BenchmarkTools, QuickMenus, Cthulhu
+using BenchmarkTools, QuickMenus, Cthulhu, ProfileView
 
-using Parquet2: Dataset, Column, ColumnAllocLoader, PageLoader, HybridIterator
-using Parquet2: load, load!, pageloaders, pages!, pages, outputvector, reset!
+using Parquet2: Dataset, Column, ColumnAllocLoader, PageLoader, HybridIterator, BitUnpackVector
+using Parquet2: load, load!, pageloaders, pages!, pages, outputvector, reset!, bitpack!
 using Parquet2: maxdeflevel, nvalues, hasdeflevels, bitwidth, isdictpool, isdictrefs
 using Parquet2: leb128decode
 using Parquet2: _loaddeflevels!, _loadrefs!, _loadbits_refs!
@@ -31,12 +31,10 @@ function wtf(c)
     pl.δ[] += δ - 1
     hi = HybridIterator{UInt32}(v, δ, w, n, length(v)-δ)
     N = nvalues(pl)
-    @descend _loadbits_refs!(co.values, co.k, N, co.pool, hi)
+    @code_warntype _loadbits_refs!(co.values, co.k, N, co.pool, hi)
 end
 
-testing() = quote
-    c = testcolumn()
-
+function benchtest(c)
     @benchmark begin
         _loadbits_refs!(co.values, co.k, N, co.pool, hi)
     end setup=begin
@@ -52,5 +50,20 @@ testing() = quote
     end evals=1
 end
 
-#FIX: looks like _loadbits_refs is really slow and it seems very suspiciously like a type stability
-#isue... tried an explicit union type HybridRun but can't fix it yet
+function bitpack_test_buffer()
+    io = IOBuffer()
+    bitpack!(io, repeat(1:5, 10^4), 3)
+    take!(io)
+end
+
+#FIX: looks like _loadbits_refs is really slow
+# suspect type stability but not sure... looks like bit unpacking is more of a problem but
+# microbenchmark on BitUnpackVector look extremely fast
+#
+# also I still suspect the strings are slower than the other columns
+#
+#
+# I think I probably give up with this stuff for now...
+# should implement stuff like parallel page loading and PooledVector outputs
+#
+# also _loadplain_bytearrays is maybe slow?
