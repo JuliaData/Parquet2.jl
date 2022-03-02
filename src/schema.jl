@@ -725,8 +725,7 @@ struct Column{𝒯<:ParquetType,𝒮<:Union{ParquetBitsType,ParqTree},ℱ<:Fetch
     statistics::ColumnStatistics
 
     #options
-    parallel_decompression::Bool
-    always_allocate::Bool
+    lazy_load_strings::Bool
 end
 
 AbstractTrees.children(col::Column) = values(col.children)
@@ -823,11 +822,6 @@ SchemaNode(r::SchemaNode, col::Column) = r[col.schema_path]
 maxreplevel(col::Column) = maxreplevel(col.schema, col.schema_path)
 maxdeflevel(col::Column) = maxdeflevel(col.schema, col.schema_path)
 
-#TODO: this will probably need tweaks
-function shouldallocate(c::Column)
-    c.always_allocate || c.node.hasnulls || (juliabasetype(c) <: AbstractArray)
-end
-
 function initial_page_offset(c::Meta.Column)
     m = c.meta_data
     o = m.data_page_offset
@@ -901,8 +895,7 @@ function Column(v::CacheVector, r::SchemaNode, coldict::AbstractDict, p::Abstrac
     Column{typeof(t),typeof(s),fetchertype(v)}(t, p, schp,
                                                r, n, nvals, mdat,
                                                chldrn, meta, stats,
-                                               read_opts.parallel_decompression,
-                                               read_opts.always_allocate,
+                                               read_opts.lazy_load_strings,
                                               )
 end
 

@@ -47,6 +47,42 @@ end
 
 
 """
+    StringViewVector <: AbstractVector
+
+A 1-dimensional array of byte views (`AbstractVector{UInt8}`) which, when indexed, will return strings.
+
+Note that it is expected that the underlying data elements are some sort of view, since `String` will be called
+on them directly, meaning that the data will be "stolen" if it happens to be a `Vector{UInt8}`.  In other words,
+don't use this on `Vector{UInt8}`.
+"""
+struct StringViewVector{𝒯,𝒱} <: AbstractVector{𝒯}
+    parent::Vector{𝒱}
+end
+
+function StringViewVector(v::AbstractVector{𝒱}) where {𝒱<:Union{Missing,AbstractVector{UInt8}}}
+    𝒯 = eltype(v) >: Missing ? Union{Missing,String} : String
+    StringViewVector{𝒯,𝒱}(v)
+end
+
+Base.parent(v::StringViewVector) = v.parent
+
+Base.size(v::StringViewVector) = size(parent(v))
+
+Base.IndexStyle(::Type{<:StringViewVector}) = IndexLinear()
+
+Base.@propagate_inbounds function Base.getindex(v::StringViewVector, i::Int)
+    @boundscheck checkbounds(v, i)
+    @inbounds String(v.parent[i])
+end
+
+Base.@propagate_inbounds function Base.getindex(v::StringViewVector{Union{Missing,𝒯}}, i::Int) where {𝒯}
+    @boundscheck checkbounds(v, i)
+    @inbounds o = v.parent[i]
+    ismissing(o) ? missing : String(o)
+end
+
+
+"""
     PooledVector <: AbstractVector
 
 A simple implementation of a "pooled" (or "dictionary encoded) rank-1 array, providing read-only access.

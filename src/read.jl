@@ -10,7 +10,8 @@ Provided the parquet encoded value `x` convert it to the Julia object appropriat
 convertvalue(::ParquetType, ::Missing) = missing
 convertvalue(pt::ParquetType, x) where {𝒯} = convert(juliatype(pt), x)
 convertvalue(::ParqString, x::AbstractVector{UInt8}) = String(x)
-convertvalue(::ParqString, x::Vector{UInt8}) = String(copy(x))
+# one needs to be careful here because String steals data
+convertvalue(::ParqString, x::Vector{UInt8}) = String(x)
 convertvalue(pt::ParqDateTime, x) = DateTime(pt, x)
 convertvalue(pt::ParqDate, x) = Date(pt, x)
 convertvalue(pt::ParqTime, x) = Time(pt, x)
@@ -19,6 +20,8 @@ convertvalue(pt::ParqString, x::SVector{N,UInt8}) where {N} = rstrip(String(x), 
 convertvalue(pt::ParqDecimal, x::Integer) = Dec64(pt, x)
 convertvalue(pt::ParqDecimal, x::StaticArray) = Dec64(pt, x)
 convertvalue(pt::ParqUUID, x::StaticArray) = UUID(staticarray2int(UInt128, x))
+
+convertvalue(pt::ParqByteArray, x::AbstractVector{UInt8}) = x
 
 # ensure this doesn't try to do something crazy
 convertvalue(::ParqFixedByteArray, v::StaticArray) = v
@@ -56,22 +59,50 @@ end
 Base.count(::typeof(!ismissing), v::VectorWithStatistics) = length(v) - count(ismissing, v)
 
 
-mutable struct ColumnAllocLoader{𝒞<:Column,𝒯,ℳ}
+abstract type AbstractColumnLoader{𝒞<:Column} end
+
+pageloaders(co::AbstractColumnLoader) = pageloaders(co.column)
+reset!(co::AbstractColumnLoader) = (co.k = 1; co)
+
+Base.values(co::AbstractColumnLoader) = co.values
+
+parqtype(co::AbstractColumnLoader, pl::PageLoader) = parqtype(pl)
+
+mutable struct ColumnAllocLoader{𝒞<:Column,𝒯,ℳ} <: AbstractColumnLoader{𝒞}
     column::𝒞
     values::Vector{𝒯}
     pool::Vector{ℳ}
     k::Int  # current index
 end
 
-pageloaders(co::ColumnAllocLoader) = pageloaders(co.column)
-
-reset!(co::ColumnAllocLoader) = (co.k = 1; co)
-
 function ColumnAllocLoader(c::Column)
     vals = outputvector(c)
     pool = poolvector(c)
     ColumnAllocLoader{typeof(c),eltype(vals),eltype(pool)}(c, vals, pool, 1)
 end
+
+
+mutable struct ColumnStringViewLoader{𝒞<:Column,𝒱,𝒫} <: AbstractColumnLoader{𝒞}
+    column::𝒞
+    values::Vector{𝒱}
+    pool::Vector{𝒫}
+    k::Int
+end
+
+parqtype(co::ColumnStringViewLoader, pl::PageLoader) = ParqByteArray()
+
+function ColumnStringViewLoader(c::Column)
+    pt = parqtype(c)
+    if pt ∉ (ParqString(), ParqJSON(), ParqBSON())
+        throw(ArgumentError("parquet data type $pt cannot be interpreted as strings"))
+    end
+    et = juliamissingtype(c) >: Missing ? Union{Missing,ByteArrayView} : ByteArrayView
+    vals = Vector{et}(undef, nvalues(c))
+    pool = Vector{ByteArrayView}()
+    ColumnStringViewLoader{typeof(c),eltype(vals),eltype(pool)}(c, vals, pool, 1)
+end
+
+Base.values(co::ColumnStringViewLoader) = StringViewVector(co.values)
 
 
 function _loadplain_bits!(o::AbstractVector, k::Integer, v::AbstractVector, n::Integer, pt::ParquetType)
@@ -117,8 +148,14 @@ function _loadplain_bytearrays!(o::AbstractVector{Union{𝒯,Missing}}, k::Integ
     nothing
 end
 
-#FIX: this is slow... no clue why...
-# bitunpacking definitely looks more problematic than the RLE
+# this version stops GC from too aggressively cleaning strings
+function _loadplain_bytearrays_nogc!(o::AbstractVector, k::Integer, v::AbstractVector, n::Integer,
+                                     pt::ParquetType)
+    GC.enable(false)
+    _loadplain_bytearrays!(o, k, v, n, pt)
+    GC.enable(true)
+end
+
 function _loadbits_refs!(o::AbstractVector{Union{𝒯,Missing}}, k::Integer, n::Integer, p::AbstractVector,
                          hi::HybridIterator) where {𝒯}
     for r ∈ hi
@@ -183,7 +220,7 @@ function _loadplain!(o::AbstractVector, k::Integer, v::AbstractVector, n::Intege
         w = reinterpret(ℬ, view(v, 1:(n_non_null*sizeof(ℬ))))
         _loadplain_bits!(o, k, w, n, pt)
     else
-        _loadplain_bytearrays!(o, k, v, n, pt)
+        _loadplain_bytearrays_nogc!(o, k, v, n, pt)
     end
 end
 
@@ -195,7 +232,7 @@ function _checkreplevels(pl::PageLoader)
     nothing
 end
 
-function _loaddeflevels!(co::ColumnAllocLoader, pl::PageLoader, v::AbstractVector=view(pl))
+function _loaddeflevels!(co::AbstractColumnLoader, pl::PageLoader, v::AbstractVector=view(pl))
     m = maxdeflevel(pl)
     n = nvalues(pl)
     if !hasdeflevels(pl, m)
@@ -209,16 +246,17 @@ function _loaddeflevels!(co::ColumnAllocLoader, pl::PageLoader, v::AbstractVecto
     nothing
 end
 
-function _loadpool!(co::ColumnAllocLoader, pl::PageLoader)
+function _loadpool!(co::AbstractColumnLoader, pl::PageLoader)
     k = length(co.pool) + 1
     n = nvalues(pl)
     v = view(pl)
     resize!(co.pool, length(co.pool) + nvalues(pl))
     # this assumes the dict pool is always plain encoded
-    _loadplain!(co.pool, k, v, n, parqtype(pl), parqbasetype(pl), juliabasetype(pl))
+    _loadplain!(co.pool, k, v, n, parqtype(co, pl), parqbasetype(pl), juliabasetype(pl))
 end
 
-function _loadrefs!(co::ColumnAllocLoader, pl::PageLoader, v::AbstractVector=view(pl))
+
+function _loadrefs!(co::AbstractColumnLoader, pl::PageLoader, v::AbstractVector=view(pl))
     n = pl.n_non_null[]
     w, δ = leb128decode(UInt32, v, 1)
     w = Int(w)
@@ -228,15 +266,15 @@ function _loadrefs!(co::ColumnAllocLoader, pl::PageLoader, v::AbstractVector=vie
     nothing
 end
 
-function _loadplain!(co::ColumnAllocLoader, pl::PageLoader)
+function _loadplain!(co::AbstractColumnLoader, pl::PageLoader)
     n = nvalues(pl)
-    _loadplain!(co.values, co.k, view(pl), n, parqtype(pl), parqbasetype(pl), juliabasetype(pl);
+    _loadplain!(co.values, co.k, view(pl), n, parqtype(co, pl), parqbasetype(pl), juliabasetype(pl);
                 n_non_null=pl.n_non_null[],
                )
     co.k += n
 end
 
-function load!(co::ColumnAllocLoader, pl::PageLoader)
+function load!(co::AbstractColumnLoader, pl::PageLoader)
     reset!(pl)
     _checkreplevels(pl)
     _loaddeflevels!(co, pl)
@@ -293,7 +331,7 @@ end
 
 poolvector(c::Column) = Vector{juliatype(c)}()
 
-function load!(co::ColumnAllocLoader)
+function load!(co::AbstractColumnLoader)
     #TODO: this should be parallelizable
     for pl ∈ pageloaders(co)
         load!(co, pl)
@@ -301,16 +339,20 @@ function load!(co::ColumnAllocLoader)
     co.values
 end
 
+function AbstractColumnLoader(c::Column)
+    pt = parqtype(c)
+    if pt isa ParqString && c.lazy_load_strings
+        ColumnStringViewLoader(c)
+    else
+        ColumnAllocLoader(c)
+    end
+end
+
 """
     load(c::Column)
     load(rg::RowGroup, n::Union{Integer,AbstractString})
 
-Deserialize the column `c` (or the `n`th column of `rg`).  The column will be decompressed and converted into
-a format which is readable by Julia.  How this is done depends on the column.  If the column has nulls,
-is a dictionary column or the `always_allocate` option is set, a new array will be allocated for all data.
-This is often unavoidable because the parquet memory format is so different from Julia's (and other languages)
-in-memory format.  In simpler cases, the column will be a view of decompressed data or, if there is no compression,
-a view directly into the underlying data buffer which is lazily converted.
+#TODO: docs!
 """
 function load(c::Column)
     # ignore unsupported nested column types
@@ -320,9 +362,9 @@ function load(c::Column)
     end
     try
         (juliamissingtype(c) ≡ Missing) && return Fill(missing, nvalues(c))
-        co = ColumnAllocLoader(c)
+        co = AbstractColumnLoader(c)
         load!(co)
-        o = co.values
+        o = values(co)
         has_any_statistics(c.statistics) && (o = VectorWithStatistics(c.statistics, o))
         o
     catch e

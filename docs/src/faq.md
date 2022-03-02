@@ -35,12 +35,22 @@ with [Arrow.jl](https://github.com/JuliaData/Arrow.jl).  If you have large quant
 have been given a parquet, use parquet.
 
 ## Why start from scratch instead of improving [Parquet.jl](https://github.com/JuliaIO/Parquet.jl)?
-Most of my most wanted features would have required (at least) a major re-write of the existing
+Most of the features I wanted would have required (at least) a major re-write of the existing
 Parquet.jl, such as:
-- Maximally lazy loading of data.
+- Lazy loading of data, particularly strings and dictionary-encoded columns.
 - Flexibility to load from alternate file systems such as S3.
 - Progressive, cached loading from remote file systems.
 - An API that is more decomposable into the basic schema components.
 - Easier user interface with features such as `RowGroup`s that are full Tables.jl tables.
 
 There really would not have been much left of the original package by the time I was through.
+
+## Why am I getting horribly inconsistent performance reading data?
+As of writing this package still struggles a bit with garbage collection, particularly where it
+involves columns with lots of strings.  If you have plenty of memory, you might want to try loading
+the dataset with GC off, for example
+```julia
+GC.enable(false)
+tbl = Tables.columntable(Parquet2.Dataset(filename))
+GC.enable(true)
+```
