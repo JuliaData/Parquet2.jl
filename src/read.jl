@@ -59,34 +59,32 @@ end
 Base.count(::typeof(!ismissing), v::VectorWithStatistics) = length(v) - count(ismissing, v)
 
 
-abstract type AbstractColumnLoader{𝒞<:Column} end
+abstract type AbstractColumnLoader{𝒞<:Column,P} end
 
 pageloaders(co::AbstractColumnLoader) = pageloaders(co.column)
-reset!(co::AbstractColumnLoader) = (co.k = 1; co)
 
 Base.values(co::AbstractColumnLoader) = co.values
 
 parqtype(co::AbstractColumnLoader, pl::PageLoader) = parqtype(pl)
 
-mutable struct ColumnAllocLoader{𝒞<:Column,𝒯,ℳ} <: AbstractColumnLoader{𝒞}
+struct ColumnAllocLoader{𝒞<:Column,P,𝒯,ℳ} <: AbstractColumnLoader{𝒞,P}
     column::𝒞
     values::Vector{𝒯}
     pool::Vector{ℳ}
-    k::Int  # current index
 end
 
 function ColumnAllocLoader(c::Column)
     vals = outputvector(c)
     pool = poolvector(c)
-    ColumnAllocLoader{typeof(c),eltype(vals),eltype(pool)}(c, vals, pool, 1)
+    P = c.parallel_page_loading
+    ColumnAllocLoader{typeof(c),P,eltype(vals),eltype(pool)}(c, vals, pool)
 end
 
 
-mutable struct ColumnStringViewLoader{𝒞<:Column,𝒱,𝒫} <: AbstractColumnLoader{𝒞}
+struct ColumnStringViewLoader{𝒞<:Column,P,𝒱,𝒫} <: AbstractColumnLoader{𝒞,P}
     column::𝒞
     values::Vector{𝒱}
     pool::Vector{𝒫}
-    k::Int
 end
 
 parqtype(co::ColumnStringViewLoader, pl::PageLoader) = ParqByteArray()
@@ -99,10 +97,29 @@ function ColumnStringViewLoader(c::Column)
     et = juliamissingtype(c) >: Missing ? Union{Missing,ByteArrayView} : ByteArrayView
     vals = Vector{et}(undef, nvalues(c))
     pool = Vector{ByteArrayView}()
-    ColumnStringViewLoader{typeof(c),eltype(vals),eltype(pool)}(c, vals, pool, 1)
+    P = c.parallel_page_loading
+    ColumnStringViewLoader{typeof(c),P,eltype(vals),eltype(pool)}(c, vals, pool)
 end
 
 Base.values(co::ColumnStringViewLoader) = StringViewVector(co.values)
+
+
+struct ColumnDictLoader{𝒞<:Column,P,𝒯,𝒫} <: AbstractColumnLoader{𝒞,P}
+    column::𝒞
+    values::Vector{𝒯}  # 𝒯 must be either UInt32 or Union{Missing,UInt32}
+    pool::Vector{𝒫}
+end
+
+function ColumnDictLoader(c::Column)
+    jt = juliamissingtype(c)
+    rt = jt >: Missing ? Union{Missing,UInt32} : UInt32
+    vals = Vector{rt}(undef, nvalues(c))
+    pool = Vector{nonmissingtype(rt)}()
+    P = c.parallel_page_loading
+    ColumnDictLoader{typeof(c),P,eltype(vals),eltype(pool)}(c, vals, pool)
+end
+
+Base.values(co::ColumnDictLoader) = PooledVector(co.pool, co.values)
 
 
 function _loadplain_bits!(o::AbstractVector, k::Integer, v::AbstractVector, n::Integer, pt::ParquetType)
@@ -142,6 +159,7 @@ function _loadplain_bytearrays!(o::AbstractVector{Union{𝒯,Missing}}, k::Integ
         isassigned(o, j) && ismissing(o[j]) && continue
         ℓ = reinterpret(UInt32, view(v, m:(m+3)))[1]
         m += 4
+        #TODO: I think this is the exact line that's causing all the GC trouble
         o[j] = convertvalue(pt, view(v, m:(m + ℓ - 1)))
         m += ℓ
     end
@@ -154,6 +172,29 @@ function _loadplain_bytearrays_nogc!(o::AbstractVector, k::Integer, v::AbstractV
     GC.enable(false)
     _loadplain_bytearrays!(o, k, v, n, pt)
     GC.enable(true)
+end
+
+
+function _loadbits_hybrid!(o::AbstractVector{Union{Missing,Integer}}, k::Integer, n::Integer, hi::HybridIterator)
+    for r ∈ hi
+        for x ∈ r
+            while ismissing(o[k])
+                k += 1
+            end
+            o[k] = x
+            k += 1
+        end
+    end
+    k
+end
+function _loadbits_hybrid!(o::AbstractVector{<:Integer}, k::Integer, n::Integer, hi::HybridIterator)
+    for r ∈ hi
+        for x ∈ r
+            view(o, k:(k+length(r)-1)) .= r
+            k += length(r)
+        end
+    end
+    k
 end
 
 function _loadbits_refs!(o::AbstractVector{Union{𝒯,Missing}}, k::Integer, n::Integer, p::AbstractVector,
@@ -175,6 +216,13 @@ function _loadbits_refs!(o::AbstractVector, k::Integer, n::Integer, p::AbstractV
         k += length(r)
     end
     k
+end
+
+function _loadbits_refs!(co::AbstractColumnLoader, k::Integer, n::Integer, hi::HybridIterator)
+    _loadbits_refs!(co.values, k, n, co.pool, hi)
+end
+function _loadbits_refs!(co::ColumnDictLoader, k::Integer, n::Integer, hi::HybridIterator)
+    _loadbits_hybrid!(co.values, k, n, hi)
 end
 
 function _fillmissings!(o::AbstractVector, k::Integer, r::AbstractVector)
@@ -240,7 +288,7 @@ function _loaddeflevels!(co::AbstractColumnLoader, pl::PageLoader, v::AbstractVe
         return nothing
     end
     hi = HybridIterator{UInt32}(v, 1, bitwidth(m), n)
-    _, n_null = _loaddeflevels!(co.values, co.k, hi)
+    _, n_null = _loaddeflevels!(co.values, colstartindex(pl), hi)
     pl.δ[] += hi.nbytes + 4  # the 4 is from reading the number of bytes
     pl.n_non_null[] = n - n_null
     nothing
@@ -262,16 +310,15 @@ function _loadrefs!(co::AbstractColumnLoader, pl::PageLoader, v::AbstractVector=
     w = Int(w)
     pl.δ[] += δ - 1
     hi = HybridIterator{UInt32}(v, δ, w, n, length(v)-δ)
-    co.k = _loadbits_refs!(co.values, co.k, nvalues(pl), co.pool, hi)
+    _loadbits_refs!(co, colstartindex(pl), nvalues(pl), hi)
     nothing
 end
 
 function _loadplain!(co::AbstractColumnLoader, pl::PageLoader)
     n = nvalues(pl)
-    _loadplain!(co.values, co.k, view(pl), n, parqtype(co, pl), parqbasetype(pl), juliabasetype(pl);
+    _loadplain!(co.values, colstartindex(pl), view(pl), n, parqtype(co, pl), parqbasetype(pl), juliabasetype(pl);
                 n_non_null=pl.n_non_null[],
                )
-    co.k += n
 end
 
 function load!(co::AbstractColumnLoader, pl::PageLoader)
@@ -331,18 +378,34 @@ end
 
 poolvector(c::Column) = Vector{juliatype(c)}()
 
-function load!(co::AbstractColumnLoader)
-    #TODO: this should be parallelizable
+# sequential
+function load!(co::AbstractColumnLoader{𝒞,false}) where {𝒞}
     for pl ∈ pageloaders(co)
         load!(co, pl)
     end
-    co.values
+    co
+end
+
+# parallel
+function load!(co::AbstractColumnLoader{𝒞,true}) where {𝒞}
+    pls = collect(pageloaders(co))
+    if hasdictencoding(co.column)
+        # we are guaranteed to only have one dict page
+        dp_idx = findfirst(isdictpool, pls)
+        isnothing(dp_idx) && error("failed to find required dictionary pool")
+        dp = popat!(pls, dp_idx)
+        load!(co, dp)  # have to load this first
+    end
+    pls |> Map(pl -> load!(co, pl)) |> foldxt(right)
+    co
 end
 
 function AbstractColumnLoader(c::Column)
     pt = parqtype(c)
     if pt isa ParqString && c.lazy_load_strings
         ColumnStringViewLoader(c)
+    elseif isdictencoded(c) && c.lazy_dictionary
+        ColumnDictLoader(c)
     else
         ColumnAllocLoader(c)
     end

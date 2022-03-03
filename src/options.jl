@@ -28,6 +28,8 @@ Base.@kwdef struct ReadOptions <: Options
     preload::Bool = false
     load_initial::Union{Bool,Nothing} = nothing
     lazy_load_strings::Bool = true
+    lazy_dictionary::Bool = true
+    parallel_page_loading::Bool = true
 end
 
 #TODO: this will require detailed docs, not necessarily here

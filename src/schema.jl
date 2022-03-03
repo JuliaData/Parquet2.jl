@@ -576,18 +576,19 @@ legacy `DataHeader`.
 struct DataPageHeader <: PageHeader
     n::Int  # number of values
     nmissing::Union{Nothing,Int}
+    startidx::Int  # index of first value in this page in the column
     nrows::Int
     encoding::Symbol
     iscompressed::Bool
 end
 
-function DataPageHeader(h::Meta.DataPageHeader)
-    DataPageHeader(h.num_values, nothing, h.num_values,
+function DataPageHeader(h::Meta.DataPageHeader, k::Integer=1)
+    DataPageHeader(h.num_values, nothing, k, h.num_values,
                    Symbol(lowercase(enumstr(Meta.Encoding, h.encoding))), false)
 end
 
-function DataPageHeader(h::Meta.DataPageHeaderV2)
-    DataPageHeader(h.num_values, h.num_nulls, h.num_rows, Symbol(lowercase(enumstr(Meta.Encoding, h.encoding))),
+function DataPageHeader(h::Meta.DataPageHeaderV2, k::Integer=1)
+    DataPageHeader(h.num_values, h.num_nulls, k, h.num_rows, Symbol(lowercase(enumstr(Meta.Encoding, h.encoding))),
                    thriftget(h, :is_compressed, true))
 end
 
@@ -607,16 +608,16 @@ function DictionaryPageHeader(h::Meta.DictionaryPageHeader)
                          thriftget(h, :is_sorted, false))
 end
 
-function pageheader(h::Meta.PageHeader)
+function pageheader(h::Meta.PageHeader, k::Integer=1)
     t = h._type
     if t == 0
-        DataPageHeader(h.data_page_header)
+        DataPageHeader(h.data_page_header, k)
     elseif t == 1
         IndexPageHeader(h.index_page_header)
     elseif t == 2
         DictionaryPageHeader(h.dictionary_page_header)
     elseif t == 3
-        DataPageHeader(h.data_page_header_v2)
+        DataPageHeader(h.data_page_header_v2, k)
     else
         error("unknown page type $t")
     end
@@ -659,8 +660,10 @@ encoding(p::Page)::Symbol = encoding(p.header)
 
 isdictpool(p::Page) = p.header isa DictionaryPageHeader
 
-function Page(h::Meta.PageHeader, buf::PageBuffer)
-    η = pageheader(h)
+colstartindex(p::Page{ℰ,<:DataPageHeader}) where {ℰ} = p.header.startidx
+
+function Page(h::Meta.PageHeader, buf::PageBuffer, k::Integer=1)
+    η = pageheader(h, k)
     Page{η.encoding,typeof(η)}(η, h.uncompressed_page_size, h.compressed_page_size,
                                thriftget(h, :crc, nothing), buf)
 end
@@ -726,6 +729,8 @@ struct Column{𝒯<:ParquetType,𝒮<:Union{ParquetBitsType,ParqTree},ℱ<:Fetch
 
     #options
     lazy_load_strings::Bool
+    lazy_dictionary::Bool
+    parallel_page_loading::Bool
 end
 
 AbstractTrees.children(col::Column) = values(col.children)
@@ -816,6 +821,13 @@ to determine whether the column needs to allocate the dictionary pool.
 """
 hasdictencoding(col::Column) = any(enc -> enc ∈ (:rle_dictionary, :plain_dictionary), encodings(col))
 
+"""
+    isdictencoded(col::Column)
+
+Returns `true` if *all* data in the column is dictionary encoded.
+"""
+isdictencoded(col::Column) = all(enc -> enc ∈ (:rle_dictionary, :plain_dictionary), encodings(col))
+
 # this only works from the root node for now
 SchemaNode(r::SchemaNode, col::Column) = r[col.schema_path]
 
@@ -896,6 +908,8 @@ function Column(v::CacheVector, r::SchemaNode, coldict::AbstractDict, p::Abstrac
                                                r, n, nvals, mdat,
                                                chldrn, meta, stats,
                                                read_opts.lazy_load_strings,
+                                               read_opts.lazy_dictionary,
+                                               read_opts.parallel_page_loading,
                                               )
 end
 
@@ -930,7 +944,7 @@ endindex(piter::PageIterator) = endindex(piter.col)
 
 Base.IteratorSize(::PageIterator) = Base.SizeUnknown()
 
-function Base.iterate(piter::PageIterator, idx::Integer=startindex(piter))
+function Base.iterate(piter::PageIterator, (idx, k)=(startindex(piter), 1))
     idx ≥ endindex(piter) && return nothing
     fio = if piter.col.data.fetch_by_column
         CacheIO(piter.col.data.data, startindex(piter.col):endindex(piter.col), idx-1)
@@ -940,8 +954,9 @@ function Base.iterate(piter::PageIterator, idx::Integer=startindex(piter))
     ph, δ = readthriftδ(fio, Meta.PageHeader)
     a = idx + δ
     b = a + pagelength(ph) - 1
-    p = Page(ph, PageBuffer(piter.col, a, b))
-    p, b+1
+    p = Page(ph, PageBuffer(piter.col, a, b), k)
+    (p.header isa DataPageHeader) && (k += nvalues(p))
+    p, (b+1, k)
 end
 
 """
@@ -991,6 +1006,14 @@ npages(col::Column) = length(pages(col))
 
 Object which wraps a [`Column`](@ref) and [`Page`](@ref) for loading data.  This is the object from which
 all parquet data beneath the metadata is ultimately loaded.
+
+## Development Notes
+We badly want to get rid of this.  The main reason this is not possible is that in the original
+`DataPageHeader` the length of the repetition and definition levels is not knowable a priori.
+This has the consequence that reading from the page is stateful, i.e. one needs to know where the
+data starts and this is only possible after reading the levels in the legacy format.
+Since it will presumably never be possible to drop support for `DataPageHeader`, it will presumably
+never be possible to eliminate this frustration.
 """
 struct PageLoader{𝒯<:ParquetType,𝒮<:ParquetBitsType,ℱ,
                   ℰ,ℋ<:PageHeader,𝒱<:AbstractVector{UInt8}}
@@ -1055,6 +1078,8 @@ hasdeflevels(pl::PageLoader, md::Integer=maxdeflevel(pl)) = md ≥ 1 && !isdictp
 hasmissings(pl::PageLoader) = hasdeflevels(pl)
 
 hasreplevels(pl::PageLoader, mr::Integer=maxreplevel(pl)) = mr ≥ 1 && !isdictpool(pl)
+
+colstartindex(pl::PageLoader) = colstartindex(pl.page)
 
 """
     pageloaders(col)
