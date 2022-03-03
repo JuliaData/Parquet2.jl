@@ -20,8 +20,10 @@ convertvalue(pt::ParqString, x::SVector{N,UInt8}) where {N} = rstrip(String(x), 
 convertvalue(pt::ParqDecimal, x::Integer) = Dec64(pt, x)
 convertvalue(pt::ParqDecimal, x::StaticArray) = Dec64(pt, x)
 convertvalue(pt::ParqUUID, x::StaticArray) = UUID(staticarray2int(UInt128, x))
-
 convertvalue(pt::ParqByteArray, x::AbstractVector{UInt8}) = x
+
+# WARN! this returns a WeakRefString for performance
+convertvalue(::ParqString, x::SubArray{UInt8,1}) = WeakRefString(pointer(parent(x))+x.offset1, length(x))
 
 # ensure this doesn't try to do something crazy
 convertvalue(::ParqFixedByteArray, v::StaticArray) = v
@@ -81,27 +83,29 @@ function ColumnAllocLoader(c::Column)
 end
 
 
-struct ColumnStringViewLoader{𝒞<:Column,P,𝒱,𝒫} <: AbstractColumnLoader{𝒞,P}
+struct ColumnStringLoader{𝒞<:Column,P,𝒯} <: AbstractColumnLoader{𝒞,P}
     column::𝒞
-    values::Vector{𝒱}
-    pool::Vector{𝒫}
+    values::StringVector{𝒯}
+    pool::StringVector{String}
 end
 
-parqtype(co::ColumnStringViewLoader, pl::PageLoader) = ParqByteArray()
+parqtype(co::ColumnStringLoader, pl::PageLoader) = ParqString()
 
-function ColumnStringViewLoader(c::Column)
+function ColumnStringLoader(c::Column)
     pt = parqtype(c)
     if pt ∉ (ParqString(), ParqJSON(), ParqBSON())
         throw(ArgumentError("parquet data type $pt cannot be interpreted as strings"))
     end
-    et = juliamissingtype(c) >: Missing ? Union{Missing,ByteArrayView} : ByteArrayView
-    vals = Vector{et}(undef, nvalues(c))
-    pool = Vector{ByteArrayView}()
+    et = juliamissingtype(c) >: Missing ? Union{Missing,String} : String
+    vals = StringVector{et}(undef, nvalues(c))
+    # try to make space for data in column; this is a significant *over* estimate
+    sizehint!(vals.buffer, nbytesuncompressed(c))
+    pool = StringVector{String}()
     P = c.parallel_page_loading
-    ColumnStringViewLoader{typeof(c),P,eltype(vals),eltype(pool)}(c, vals, pool)
+    ColumnStringLoader{typeof(c),P,eltype(vals)}(c, vals, pool)
 end
 
-Base.values(co::ColumnStringViewLoader) = StringViewVector(co.values)
+Base.values(co::ColumnStringLoader) = co.values
 
 
 struct ColumnDictLoader{𝒞<:Column,P,𝒯,𝒫} <: AbstractColumnLoader{𝒞,P}
@@ -159,21 +163,11 @@ function _loadplain_bytearrays!(o::AbstractVector{Union{𝒯,Missing}}, k::Integ
         isassigned(o, j) && ismissing(o[j]) && continue
         ℓ = reinterpret(UInt32, view(v, m:(m+3)))[1]
         m += 4
-        #TODO: I think this is the exact line that's causing all the GC trouble
         o[j] = convertvalue(pt, view(v, m:(m + ℓ - 1)))
         m += ℓ
     end
     nothing
 end
-
-# this version stops GC from too aggressively cleaning strings
-function _loadplain_bytearrays_nogc!(o::AbstractVector, k::Integer, v::AbstractVector, n::Integer,
-                                     pt::ParquetType)
-    GC.enable(false)
-    _loadplain_bytearrays!(o, k, v, n, pt)
-    GC.enable(true)
-end
-
 
 function _loadbits_hybrid!(o::AbstractVector{Union{Missing,Integer}}, k::Integer, n::Integer, hi::HybridIterator)
     for r ∈ hi
@@ -268,7 +262,7 @@ function _loadplain!(o::AbstractVector, k::Integer, v::AbstractVector, n::Intege
         w = reinterpret(ℬ, view(v, 1:(n_non_null*sizeof(ℬ))))
         _loadplain_bits!(o, k, w, n, pt)
     else
-        _loadplain_bytearrays_nogc!(o, k, v, n, pt)
+        _loadplain_bytearrays!(o, k, v, n, pt)
     end
 end
 
@@ -402,8 +396,8 @@ end
 
 function AbstractColumnLoader(c::Column)
     pt = parqtype(c)
-    if pt isa ParqString && c.lazy_load_strings
-        ColumnStringViewLoader(c)
+    if pt isa ParqString  # we *always* do this for now because GC catastrophe
+        ColumnStringLoader(c)
     elseif isdictencoded(c) && c.lazy_dictionary
         ColumnDictLoader(c)
     else

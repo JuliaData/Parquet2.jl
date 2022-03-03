@@ -728,7 +728,6 @@ struct Column{𝒯<:ParquetType,𝒮<:Union{ParquetBitsType,ParqTree},ℱ<:Fetch
     statistics::ColumnStatistics
 
     #options
-    lazy_load_strings::Bool
     lazy_dictionary::Bool
     parallel_page_loading::Bool
 end
@@ -749,7 +748,9 @@ Returns the (relative) path of the file in which the column resides.  Typically 
 filepath(col::Column) = col.file_path
 
 # pretty sure this is always true, but it makes me a bit nervous
-nbytes(col::Column)  = isnothing(col.data) ? nothing : col.data.compressed_ℓ
+nbytes(col::Column) = isnothing(col.data) ? nothing : col.data.compressed_ℓ
+
+nbytesuncompressed(col::Column) = isnothing(col.data) ? nothing : col.data.ℓ
 
 startindex(col::Column) = col.data.startindex
 endindex(col::Column) = startindex(col) + nbytes(col) - 1
@@ -907,7 +908,6 @@ function Column(v::CacheVector, r::SchemaNode, coldict::AbstractDict, p::Abstrac
     Column{typeof(t),typeof(s),fetchertype(v)}(t, p, schp,
                                                r, n, nvals, mdat,
                                                chldrn, meta, stats,
-                                               read_opts.lazy_load_strings,
                                                read_opts.lazy_dictionary,
                                                read_opts.parallel_page_loading,
                                               )
