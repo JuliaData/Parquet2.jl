@@ -91,21 +91,48 @@ end
 
 parqtype(co::ColumnStringLoader, pl::PageLoader) = ParqString()
 
-function ColumnStringLoader(c::Column)
-    pt = parqtype(c)
+function _check_column_string_type(pt)
     if pt ∉ (ParqString(), ParqJSON(), ParqBSON())
         throw(ArgumentError("parquet data type $pt cannot be interpreted as strings"))
     end
+end
+
+function ColumnStringLoader(c::Column)
+    pt = parqtype(c)
+    _check_column_string_type(pt)
     et = juliamissingtype(c) >: Missing ? Union{Missing,String} : String
     vals = StringVector{et}(undef, nvalues(c))
     # try to make space for data in column; this is a significant *over* estimate
     sizehint!(vals.buffer, nbytesuncompressed(c))
     pool = StringVector{String}()
     P = c.parallel_page_loading
-    ColumnStringLoader{typeof(c),P,eltype(vals)}(c, vals, pool)
+    # we disable parallel page loading in this case because scariness
+    ColumnStringLoader{typeof(c),false,eltype(vals)}(c, vals, pool)
 end
 
 Base.values(co::ColumnStringLoader) = co.values
+
+
+#TODO: this is extremely tricky because of CacheVector. Not clear how much faster it'll be
+struct ColumnStringViewLoader{𝒞<:Column,P,𝒯,ℛ} <: AbstractColumnLoader{𝒞,P}
+    column::𝒞
+    values::Vector{𝒯}
+    pool::Vector{WeakRefString}
+    ref::RefValue{ℛ}
+end
+
+parqtype(co::ColumnStringViewLoader, pl::PageLoader) = ParqString()
+
+function ColumnStringViewLoader(c::Column)
+    pt = parqtype(c)
+    _check_column_string_type(pt)
+    et = juliamissingtype(c) >: Missing ? Union{Missing,WeakRefString} : WeakRefString
+    vals = Vector{et}(undef, nvalues(c))
+    pool = Vector{WeakRefString}()
+    ColumnStringViewLoader{typeof(c),false,eltype(vals),typeof(c.data.data)}(c, vals, pool, Ref(c.data.data))
+end
+
+Base.values(co::ColumnStringViewLoader) = StringViewVector(co.values, co.ref)
 
 
 struct ColumnDictLoader{𝒞<:Column,P,𝒯,𝒫} <: AbstractColumnLoader{𝒞,P}
@@ -156,8 +183,8 @@ function _loadplain_bytearrays!(o::AbstractVector, k::Integer, v::AbstractVector
     end
     nothing
 end
-function _loadplain_bytearrays!(o::AbstractVector{Union{𝒯,Missing}}, k::Integer, v::AbstractVector, n::Integer,
-                                pt::ParquetType) where {𝒯}
+function _loadplain_bytearrays!(o::AbstractVector{𝒯}, k::Integer, v::AbstractVector, n::Integer,
+                                pt::ParquetType) where {𝒯>:Missing}
     m = 1
     for j ∈ k:(k+n-1)
         isassigned(o, j) && ismissing(o[j]) && continue
@@ -397,6 +424,11 @@ end
 function AbstractColumnLoader(c::Column)
     pt = parqtype(c)
     if pt isa ParqString  # we *always* do this for now because GC catastrophe
+        #if c.allow_string_copying
+        #    ColumnStringLoader(c)
+        #else
+        #    ColumnStringViewLoader(c)
+        #end
         ColumnStringLoader(c)
     elseif isdictencoded(c) && c.lazy_dictionary
         ColumnDictLoader(c)

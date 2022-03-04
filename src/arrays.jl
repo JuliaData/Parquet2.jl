@@ -55,13 +55,14 @@ Note that it is expected that the underlying data elements are some sort of view
 on them directly, meaning that the data will be "stolen" if it happens to be a `Vector{UInt8}`.  In other words,
 don't use this on `Vector{UInt8}`.
 """
-struct StringViewVector{𝒯,𝒱} <: AbstractVector{𝒯}
+struct StringViewVector{𝒯,𝒱,ℛ} <: AbstractVector{𝒯}
+    ref::RefValue{ℛ}
     parent::Vector{𝒱}
 end
 
-function StringViewVector(v::AbstractVector{𝒱}) where {𝒱<:Union{Missing,AbstractVector{UInt8}}}
+function StringViewVector(v::AbstractVector{𝒱}, ref::Ref{ℛ}=Ref(nothing)) where {𝒱,ℛ}
     𝒯 = eltype(v) >: Missing ? Union{Missing,String} : String
-    StringViewVector{𝒯,𝒱}(v)
+    StringViewVector{𝒯,𝒱,ℛ}(ref, v)
 end
 
 Base.parent(v::StringViewVector) = v.parent

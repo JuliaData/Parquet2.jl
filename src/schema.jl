@@ -728,6 +728,7 @@ struct Column{𝒯<:ParquetType,𝒮<:Union{ParquetBitsType,ParqTree},ℱ<:Fetch
     statistics::ColumnStatistics
 
     #options
+    allow_string_copying::Bool
     lazy_dictionary::Bool
     parallel_page_loading::Bool
 end
@@ -908,6 +909,7 @@ function Column(v::CacheVector, r::SchemaNode, coldict::AbstractDict, p::Abstrac
     Column{typeof(t),typeof(s),fetchertype(v)}(t, p, schp,
                                                r, n, nvals, mdat,
                                                chldrn, meta, stats,
+                                               read_opts.allow_string_copying,
                                                read_opts.lazy_dictionary,
                                                read_opts.parallel_page_loading,
                                               )

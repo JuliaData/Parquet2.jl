@@ -27,9 +27,9 @@ Base.@kwdef struct ReadOptions <: Options
     fetch_by_column::Bool = false
     preload::Bool = false
     load_initial::Union{Bool,Nothing} = nothing
+    allow_string_copying::Bool = true
     lazy_dictionary::Bool = true
-    #TODO: decide what to do with this
-    parallel_page_loading::Bool = false
+    parallel_page_loading::Bool = false  # results are mixed, not sure whether to enable by default
 end
 
 #TODO: this will require detailed docs, not necessarily here
