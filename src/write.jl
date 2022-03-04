@@ -619,9 +619,9 @@ function writetable!(fw::FileWriter, tbl)
         t = get!(fw.types, name, t)
 
         cols[i] = _writecolumn(fw.io, fw.path, name, t, v;
-                               compression_codec=fw.options.compression_codec(name, type),
-                               metadata=fw.options.column_metadata(name, type),
-                               compute_statistics=fw.options.compute_statistics(name, type),
+                               compression_codec=evaloption(fw.options, :compression_codec, name, type),
+                               metadata=evaloption(fw.options, :column_metadata, name, type),
+                               compute_statistics=evaloption(fw.options, :compute_statistics, name, type),
                               )
     end
 

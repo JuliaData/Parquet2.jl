@@ -18,18 +18,48 @@ end
 
 Base.length(opts::Options) = nfields(opts)
 
+function validatekeywords(::Type{𝒪}, kw) where {𝒪}
+    valid = Set(fieldnames(𝒪))
+    for k ∈ keys(kw)
+        (k ∈ valid) && continue
+        throw(ArgumentError("\"$k\" is an invalid keyword argument for $𝒪"))
+    end
+end
 
-Base.@kwdef struct ReadOptions <: Options
-    support_legacy::Bool = true
-    use_mmap::Bool = true
-    subset_length::Union{Int,Nothing} = nothing
-    max_subsets::Int = typemax(Int)
-    fetch_by_column::Bool = false
-    preload::Bool = false
-    load_initial::Union{Bool,Nothing} = nothing
-    allow_string_copying::Bool = true
-    lazy_dictionary::Bool = true
-    parallel_page_loading::Bool = false  # results are mixed, not sure whether to enable by default
+function evaloption(o::Options, ϕn::Symbol, name, type)
+    ϕ = getfield(o, ϕn)
+    ϕ isa Function ? ϕ(name, type) : ϕ
+end
+
+evaloptions(o::Options, name, type) = NamedTuple(ϕn=>evaloption(o, ϕn, name, type) for ϕn ∈ fieldnames(typeof(o)))
+
+
+struct ReadOptions <: Options
+    support_legacy::Bool
+    use_mmap::Bool
+    subset_length::Union{Int,Nothing}
+    max_subsets::Int
+    fetch_by_column::Bool
+    preload::Bool
+    load_initial::Union{Bool,Nothing}
+    allow_string_copying::Bool
+    lazy_dictionary::Bool
+    parallel_page_loading::Bool  # results are mixed, not sure whether to enable by default
+end
+
+function ReadOptions(;kw...)
+    validatekeywords(ReadOptions, kw)
+    ReadOptions(get(kw, :support_legacy, true),
+                get(kw, :use_mmap, true),
+                get(kw, :subset_length, nothing),
+                get(kw, :max_subsets, typemax(Int)),
+                get(kw, :fetch_by_column, false),
+                get(kw, :preload, false),
+                get(kw, :load_initial, nothing),
+                get(kw, :allow_string_copying, true),
+                get(kw, :lazy_dictionary, true),
+                get(kw, :parallel_page_loading, false),
+               )
 end
 
 #TODO: this will require detailed docs, not necessarily here
@@ -70,7 +100,8 @@ function _makecolumnswitch(kw, name::Symbol, default)
 end
 
 function WriteOptions(;kw...)
-    WriteOptions(Dict(),
+    validatekeywords(WriteOptions, kw)
+    WriteOptions(get(kw, :metadata, Dict()),
                  _makecolumnfunction(kw, :compression_codec, :uncompressed),
                  _makecolumnfunction(kw, :column_metadata, Dict{String,Any}()),
                  _makecolumnswitch(kw, :compute_statistics, (name, x) -> false),
