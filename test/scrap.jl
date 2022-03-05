@@ -47,11 +47,13 @@ function py_testbuffer(tbl=test_table())
     end
 end
 
-function testbuffer(tbl=test_table())
+function testbuffer(tbl=test_table(); kw...)
     io = IOBuffer()
     fmd = Parquet2.writefile(io, tbl;
                              compression_codec=:snappy,
-                             bson_columns=[:bsons])
+                             bson_columns=[:bsons],
+                             kw...
+                            )
     take!(io)
 end
 

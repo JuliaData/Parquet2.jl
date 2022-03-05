@@ -62,9 +62,11 @@ function ReadOptions(;kw...)
                )
 end
 
-#TODO: this will require detailed docs, not necessarily here
+#TODO: this isn't working right, needs to be overhauled
+
 struct WriteOptions <: Options
     metadata::Dict{String,Any}
+    npages::Function  # makecolumnfunction
     compression_codec::Function  # makecolumnfunction
     column_metadata::Function  # makecolumnfunction
     compute_statistics::Function  # makecolumnswitch
@@ -102,6 +104,7 @@ end
 function WriteOptions(;kw...)
     validatekeywords(WriteOptions, kw)
     WriteOptions(get(kw, :metadata, Dict()),
+                 _makecolumnfunction(kw, :npages, (name, x) -> 1),
                  _makecolumnfunction(kw, :compression_codec, :uncompressed),
                  _makecolumnfunction(kw, :column_metadata, Dict{String,Any}()),
                  _makecolumnswitch(kw, :compute_statistics, (name, x) -> false),

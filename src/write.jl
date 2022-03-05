@@ -315,6 +315,48 @@ function PageWriter(t::ParquetType, v::AbstractVector, enc::Symbol=:plain; kw...
     PageWriter(t, s, v, enc; kw...)
 end
 
+"""
+    defaultpagepartitions(n, npages)
+
+A default partitioning of `1:n` into `npages`.  Tries to give the same number of values for each with the
+last page being truncated to the remainder.
+
+For example `defaultpagepartitions(10,3) == [1:4, 5:8, 9:10]`.
+"""
+function defaultpagepartitions(n::Integer, npages::Integer)
+    k = 1
+    parts = Vector{UnitRange{Int}}(undef, npages)
+    for i ∈ 1:npages
+        k′ = min(n, k+cld(n, npages)-1)
+        parts[i] = k:k′
+        k = k′ + 1
+    end
+    parts
+end
+
+#TODO: again this is going to have to be massively overhauled for dicts
+function _writepages(io::IO, t::ParquetType, s::ParquetBitsType, v::AbstractVector,
+                     parts,  # arbitrary partitions as args to view
+                     enc::Symbol=:plain;
+                     compress=identity,
+                     is_dict_pool::Bool=false,
+                     compute_statistics::Bool=false
+                    )
+    n = 0
+    has_null = false
+    n_uncomp = 0
+
+    for p ∈ parts
+        pw = PageWriter(t, s, view(v, p), enc; compress, is_dict_pool, compute_statistics)
+        δ = write(io, pw)
+        n_uncomp += δ - pw.nbytes_compressed + pw.nbytes_uncompressed
+        n += δ
+        has_null = has_null || pw.has_null
+    end
+
+    n, n_uncomp, has_null
+end
+
 function Meta.DataPageHeaderV2(pw::PageWriter)
     Meta.DataPageHeaderV2(pw.data, encoding(pw);
                           compute_statistics=pw.compute_statistics,
@@ -439,27 +481,25 @@ end
 
 default_determine_type(v::AbstractVector) = parqtype(eltype(v))
 
-#FUCK: you need to do a whole bunch of extra shit to handle compression and different page types...
-#it's not even immediately clear how the compression stats would be defined
-
 #TODO: need to be able to write multiple pages
-function _writecolumn(io::IO, path::AbstractString, name::AbstractString, t::ParquetType,
-                      v::AbstractVector, enc::Symbol=:plain;
+function _writecolumn(io::IO, path::AbstractString, name::AbstractString, t::ParquetType, v::AbstractVector,
+                      parts,
+                      enc::Symbol=:plain;
                       compression_codec::Symbol=:uncompressed, compute_statistics::Bool=false,
                       metadata::AbstractDict=Dict(),
                      )
     enctype = encodedtype(t)
-    pw = PageWriter(t, parqtype(enctype), v, enc; compress=getcompressor(compression_codec), compute_statistics)
     p₀ = position(io)  # position before anything at all is written
-    n = write(io, pw)
+    n, n_uncomp, has_null = _writepages(io, t, parqtype(enctype), v, parts, enc;
+                                        compress=getcompressor(compression_codec), compute_statistics)
     encs = [thriftenumcode(Meta.Encoding, enc)]
-    pw.has_null && push!(encs, thriftenumcode(Meta.Encoding, :rle))
+    has_null && push!(encs, thriftenumcode(Meta.Encoding, :rle))
     md = Meta.ColumnMetaData(;_type=thrift_base_type(enctype),
                              encodings=encs,
                              path_in_schema=[name],
                              codec=thrift_codec_code(compression_codec),
                              num_values=length(v),
-                             total_uncompressed_size=(n - pw.nbytes_compressed + pw.nbytes_uncompressed),
+                             total_uncompressed_size=n_uncomp,
                              total_compressed_size=n,
                              data_page_offset=p₀,
                             )
@@ -619,7 +659,8 @@ function writetable!(fw::FileWriter, tbl)
         # this ensures we try to coerce into previously initialized type if it exists
         t = get!(fw.types, name, t)
 
-        cols[i] = _writecolumn(fw.io, fw.path, name, t, v;
+        cols[i] = _writecolumn(fw.io, fw.path, name, t, v,
+                               defaultpagepartitions(length(v), evaloption(fw.options, :npages, name, type));
                                compression_codec=evaloption(fw.options, :compression_codec, name, type),
                                metadata=evaloption(fw.options, :column_metadata, name, type),
                                compute_statistics=evaloption(fw.options, :compute_statistics, name, type),
