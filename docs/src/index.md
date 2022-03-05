@@ -120,6 +120,7 @@ using Tables, DataFrames
 
 using Parquet2: Dataset
 
+# Dataset is an abstraction to provide an interface for loading data
 ds = Dataset("/path/to/file")
 
 sch = Tables.schema(ds)  # get the Tables.jl Schema object
@@ -133,6 +134,16 @@ df = DataFrame(ds)  # load the entire table as a DataFrame
 
 df1 = DataFrame(ds[1])  # load the first RowGroup as a DataFrame
 ```
+
+!!! note
+
+    Columns will be read from the file or buffer and allocated every time `Parquet2.load` or,
+    equivalently `Tables.getcolumn` is called on a `Dataset` or `RowGroup`.  These operations should
+    be considered expensive, and the API assumes they will be used sparingly.  If you want to call
+    something that frequently accesses columns, you should first make all `Parquet2.load` calls,
+    returning fully materialized columns and then call your oprations on these.  For example, when
+    performing operations on columns, it is usually better to first collect the table in-memory with
+    `Tables.columntable` or `DataFrame`.
 
 
 ### Using TableOperations.jl to load Specific Columns
