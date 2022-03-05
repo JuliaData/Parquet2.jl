@@ -442,11 +442,12 @@ default_determine_type(v::AbstractVector) = parqtype(eltype(v))
 #FUCK: you need to do a whole bunch of extra shit to handle compression and different page types...
 #it's not even immediately clear how the compression stats would be defined
 
+#TODO: need to be able to write multiple pages
 function _writecolumn(io::IO, path::AbstractString, name::AbstractString, t::ParquetType,
-                     v::AbstractVector, enc::Symbol=:plain;
-                     compression_codec::Symbol=:uncompressed, compute_statistics::Bool=false,
-                     metadata::AbstractDict=Dict(),
-                    )
+                      v::AbstractVector, enc::Symbol=:plain;
+                      compression_codec::Symbol=:uncompressed, compute_statistics::Bool=false,
+                      metadata::AbstractDict=Dict(),
+                     )
     enctype = encodedtype(t)
     pw = PageWriter(t, parqtype(enctype), v, enc; compress=getcompressor(compression_codec), compute_statistics)
     p₀ = position(io)  # position before anything at all is written
@@ -533,7 +534,7 @@ for which a boolean option is true.  Such an argument can be any one of the foll
 mutable struct FileWriter{ℐ<:IO}
     io::ℐ
     path::String
-    colnames::Vector{String}  # this is to a half-assed validation of new tables
+    colnames::Vector{String}  # this is to do a half-assed validation of new tables
     types::OrderedDict{String,ParquetType}
     nulls::Set{String}  # set of columns which should be considered nullable
     nrows::Int
@@ -571,9 +572,9 @@ of the column.
 Used in `writetable!`.
 """
 function _written_coltype_func(opts::WriteOptions, name::AbstractString, t::Type)
-    if opts.bson_columns(name, t)
+    if evaloption(opts, :bson_columns, name, t)
         t -> ParqBSON()
-    elseif opts.json_columns(name, t)
+    elseif evaloption(opts, :json_columns, name, t)
         t -> ParqJSON()
     else
         default_determine_type
