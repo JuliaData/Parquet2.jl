@@ -759,6 +759,8 @@ endindex(col::Column) = startindex(col) + nbytes(col) - 1
 parqtype(col::Column) = col.type
 parqbasetype(col::Column) = col.data.basetype
 
+evaloption(opt::ColumnOption, col::Column) = evaloption(opt, name(col), juliamissingtype(col))
+
 """
     juliatype(col::Column)
 
@@ -909,9 +911,9 @@ function Column(v::CacheVector, r::SchemaNode, coldict::AbstractDict, p::Abstrac
     Column{typeof(t),typeof(s),fetchertype(v)}(t, p, schp,
                                                r, n, nvals, mdat,
                                                chldrn, meta, stats,
-                                               read_opts.allow_string_copying,
-                                               read_opts.lazy_dictionary,
-                                               read_opts.parallel_page_loading,
+                                               evaloption(read_opts.allow_string_copying, name(n), juliamissingtype(n)),
+                                               evaloption(read_opts.lazy_dictionary, name(n), juliamissingtype(n)),
+                                               evaloption(read_opts.parallel_page_loading, name(n), juliamissingtype(n)),
                                               )
 end
 

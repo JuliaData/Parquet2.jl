@@ -611,7 +611,7 @@ of the column.
 
 Used in `writetable!`.
 """
-function _written_coltype_func(opts::WriteOptions, name::AbstractString, t::Type)
+function _written_coltype_func(opts::WriteOptions, name::AbstractString, t::Union{Type,Nothing}=nothing)
     if evaloption(opts, :bson_columns, name, t)
         t -> ParqBSON()
     elseif evaloption(opts, :json_columns, name, t)

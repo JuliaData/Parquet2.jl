@@ -1,22 +1,22 @@
 
-abstract type Options end
+abstract type OptionSet end
 
-Base.getindex(o::Options, ϕ) = getfield(o, ϕ)
+Base.getindex(o::OptionSet, ϕ) = getfield(o, ϕ)
 
-Base.pairs(o::Options) = (ϕ=>getfield(o, ϕ) for ϕ in fieldnames(ϕ))
+Base.pairs(o::OptionSet) = (ϕ=>getfield(o, ϕ) for ϕ in fieldnames(ϕ))
 
-function filterkw(::Type{𝒪}, kw) where {𝒪<:Options}
+function filterkw(::Type{𝒪}, kw) where {𝒪<:OptionSet}
     kw = NamedTuple(kw)
     kw = NamedTuple(ϕ=>getproperty(kw, ϕ) for ϕ ∈ (keys(kw) ∩ fieldnames(𝒪)))
     𝒪(;kw...)
 end
 
-function Base.iterate(opts::Options, s=1)
+function Base.iterate(opts::OptionSet, s=1)
     s > nfields(opts) && return nothing
     (fieldname(typeof(opts), s) => getfield(opts, s)), s+1
 end
 
-Base.length(opts::Options) = nfields(opts)
+Base.length(opts::OptionSet) = nfields(opts)
 
 function validatekeywords(::Type{𝒪}, kw) where {𝒪}
     valid = Set(fieldnames(𝒪))
@@ -26,25 +26,99 @@ function validatekeywords(::Type{𝒪}, kw) where {𝒪}
     end
 end
 
-function evaloption(o::Options, ϕn::Symbol, name, type)
-    ϕ = getfield(o, ϕn)
-    ϕ isa Function ? ϕ(name, type) : ϕ
+function evaloption(opts::OptionSet, name::Symbol, a...)
+    opt = getfield(opts, name)
+    opt isa AbstractOption ? evaloption(opt, a...) : opt
 end
 
-evaloptions(o::Options, name, type) = NamedTuple(ϕn=>evaloption(o, ϕn, name, type) for ϕn ∈ fieldnames(typeof(o)))
+
+abstract type AbstractOption{𝒯} end
+
+struct ColumnOption{𝒯} <: AbstractOption{𝒯}
+    names::Dict{Set{String},𝒯}
+    types::Dict{Set{Type},𝒯}
+    default::𝒯
+end
+
+function ColumnOption(val, default::𝒯) where {𝒯}
+    val = convert(𝒯, val)
+    ColumnOption{𝒯}(Dict{Set{String},𝒯}(), Dict{Set{Type},𝒯}(), val)
+end
+function ColumnOption(nt::NamedTuple, default::𝒯) where {𝒯}  # in this case keys are column names
+    names = Dict{Set{String},𝒯}(Set([string(k)])=>convert(𝒯, v) for (k,v) ∈ nt)
+    ColumnOption{𝒯}(names, Dict{Set{Type},𝒯}(), default)
+end
+function ColumnOption(dct::AbstractDict, default::𝒯) where {𝒯}
+    names = Dict{Set{String},𝒯}()
+    types = Dict{Set{Type},𝒯}()
+    for (k, v) ∈ dct
+        v = convert(𝒯, v)
+        if k isa AbstractString
+            names[Set([k])] = v
+        elseif k isa Symbol
+            names[Set([string(k)])] = v
+        elseif k isa Type
+            types[Set([k])] = v
+        elseif eltype(k) <: AbstractString
+            names[Set(k)] = v
+        elseif eltype(k) <: Symbol
+            names[Set(string(κ) for κ ∈ k)] = v
+        elseif eltype(k) <: Type
+            types[Set(k)] = v
+        else
+            throw(ArgumentError("invalid column option key $k"))
+        end
+    end
+    ColumnOption{𝒯}(names, types, default)
+end
+
+function fromkw(::Type{𝒪}, kw, optname, default) where {𝒪<:AbstractOption}
+    o = get(kw, optname, missing)
+    if ismissing(o)
+        𝒪(default, default)
+    else
+        𝒪(o, default)
+    end
+end
 
 
-struct ReadOptions <: Options
+function evaloption(opt::ColumnOption, name::AbstractString, type=nothing)
+    for (t, v) ∈ opt.types
+        for τ ∈ t
+            type <: t && return v
+        end
+    end
+    if !isnothing(type)
+        for (n, v) ∈ opt.names
+            name ∈ n && return v
+        end
+    end
+    opt.default
+end
+evaloption(opt::ColumnOption, name::Symbol, type=nothing) = evaloption(opt, string(name), type)
+function evaloption(opt::ColumnOption, type::Type)
+    for (t, v) ∈ opt.types
+        type ∈ t && return v
+    end
+    opt.default
+end
+
+
+
+struct ReadOptions <: OptionSet
+    # file options
     support_legacy::Bool
     use_mmap::Bool
     subset_length::Union{Int,Nothing}
     max_subsets::Int
     fetch_by_column::Bool
     preload::Bool
-    load_initial::Union{Bool,Nothing}
-    allow_string_copying::Bool
-    lazy_dictionary::Bool
-    parallel_page_loading::Bool  # results are mixed, not sure whether to enable by default
+    load_initial::Union{Nothing,Bool}
+
+    # column options
+    allow_string_copying::ColumnOption{Bool}
+    lazy_dictionary::ColumnOption{Bool}
+    parallel_page_loading::ColumnOption{Bool}
 end
 
 function ReadOptions(;kw...)
@@ -56,60 +130,34 @@ function ReadOptions(;kw...)
                 get(kw, :fetch_by_column, false),
                 get(kw, :preload, false),
                 get(kw, :load_initial, nothing),
-                get(kw, :allow_string_copying, true),
-                get(kw, :lazy_dictionary, true),
-                get(kw, :parallel_page_loading, false),
+                fromkw(ColumnOption, kw, :allow_string_copying, true),
+                fromkw(ColumnOption, kw, :lazy_dictionary, true),
+                fromkw(ColumnOption, kw, :parallel_page_loading, false),
                )
 end
 
-#TODO: this isn't working right, needs to be overhauled
 
-struct WriteOptions <: Options
+struct WriteOptions <: OptionSet
+    # file options
     metadata::Dict{String,Any}
-    npages::Function  # makecolumnfunction
-    compression_codec::Function  # makecolumnfunction
-    column_metadata::Function  # makecolumnfunction
-    compute_statistics::Function  # makecolumnswitch
-    json_columns::Function  # makecolumnswitch
-    bson_columns::Function  # makecolumnswitch
-end
 
-makecolumnfunction(𝒻::Function, default) = 𝒻
-makecolumnfunction(s::Symbol, default) = (name, t) -> s
-makecolumnfunction(dct::AbstractDict{<:AbstractString}, default) = (name, t) -> get(dct, name, default)
-makecolumnfunction(dct::AbstractDict{Symbol}, default) = (name, t) -> get(dct, string(name), default)
-makecolumnfunction(nt::NamedTuple, default) = (name, t) -> get(nt, name, default)
-
-makecolumnswitch(b::Bool) = (name, x) -> b
-makecolumnswitch(𝒻::Function) = 𝒻
-makecolumnswitch(s::AbstractSet{<:AbstractString}) = (name, x) -> name ∈ s
-makecolumnswitch(s::AbstractSet{Symbol}) = makecolumnswitch(Set(string.(collect(s))))
-makecolumnswitch(v::AbstractVector) = makecolumnswitch(Set(v))
-
-function default_json_switch(name::AbstractString, t::Type)
-    (t <: AbstractDict) || (t <: AbstractVector && !(t <: AbstractVector{UInt8}))
-end
-
-function _makecolumnfunction(kw, name::Symbol, default)
-    o = get(kw, name, default)
-    makecolumnfunction(o, default)
-end
-
-function _makecolumnswitch(kw, name::Symbol, default)
-    o = get(kw, name, nothing)
-    isnothing(o) && return default
-    makecolumnswitch(o)
+    # column options
+    npages::ColumnOption{Int}
+    compression_codec::ColumnOption{Symbol}
+    column_metadata::ColumnOption{Dict{String,Any}}
+    compute_statistics::ColumnOption{Bool}
+    json_columns::ColumnOption{Bool}
+    bson_columns::ColumnOption{Bool}
 end
 
 function WriteOptions(;kw...)
     validatekeywords(WriteOptions, kw)
     WriteOptions(get(kw, :metadata, Dict()),
-                 _makecolumnfunction(kw, :npages, (name, x) -> 1),
-                 _makecolumnfunction(kw, :compression_codec, :uncompressed),
-                 _makecolumnfunction(kw, :column_metadata, Dict{String,Any}()),
-                 _makecolumnswitch(kw, :compute_statistics, (name, x) -> false),
-                 _makecolumnswitch(kw, :json_columns, default_json_switch),
-                 _makecolumnswitch(kw, :bson_columns, (name, x) -> false),
+                 fromkw(ColumnOption, kw, :npages, 1),
+                 fromkw(ColumnOption, kw, :compression_codec, :uncompressed),
+                 fromkw(ColumnOption, kw, :column_metadata, Dict{String,Any}()),
+                 fromkw(ColumnOption, kw, :compute_statistics, false),
+                 fromkw(ColumnOption, kw, :json_columns, false),
+                 fromkw(ColumnOption, kw, :bson_columns, false),
                 )
 end
-

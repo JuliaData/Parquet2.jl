@@ -51,7 +51,7 @@ function testbuffer(tbl=test_table(); kw...)
     io = IOBuffer()
     fmd = Parquet2.writefile(io, tbl;
                              compression_codec=:snappy,
-                             bson_columns=[:bsons],
+                             bson_columns=Dict([:bsons]=>true),
                              kw...
                             )
     take!(io)
