@@ -71,6 +71,10 @@ function ColumnOption(dct::AbstractDict, default::𝒯) where {𝒯}
     end
     ColumnOption{𝒯}(names, types, default)
 end
+function ColumnOption(cols::AbstractVector{<:AbstractString}, default::Bool)
+    ColumnOption(Dict(cols=>!default), default)
+end
+ColumnOption(cols::AbstractVector{Symbol}, default::Bool) = ColumnOption(string.(cols), default)
 
 function fromkw(::Type{𝒪}, kw, optname, default) where {𝒪<:AbstractOption}
     o = get(kw, optname, missing)
@@ -102,7 +106,6 @@ function evaloption(opt::ColumnOption, type::Type)
     end
     opt.default
 end
-
 
 
 struct ReadOptions <: OptionSet
