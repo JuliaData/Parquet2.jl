@@ -364,7 +364,7 @@ function ColumnWriter(name::AbstractString, v::AbstractVector, t::ParquetType=pa
                      )
     parts = isnothing(partitions) ? defaultpagepartitions(length(v), npages) : partitions
     ColumnWriter{typeof(v),typeof(t)}(t, v, name, file_path, compression_codec, compute_statistics,
-                                      false, metadata, parts, 0, 0, false, nothing)
+                                      is_dict, metadata, parts, 0, 0, false, nothing)
 end
 
 function Base.write(io::IO, cw::ColumnWriter)
@@ -463,8 +463,11 @@ function Meta.PageHeader(pw::PageWriter)
                         uncompressed_page_size=pw.nbytes_uncompressed,
                         compressed_page_size=pw.nbytes_compressed,
                        )
-    # again, we gave up on v2 data headers because nothing was ever willing to read them
-    o.data_page_header = pw.is_dict_pool ? Meta.DictionaryPageHeader(pw) : Meta.DataPageHeader(pw)
+    if pw.is_dict_pool
+        o.dictionary_page_header = Meta.DictionaryPageHeader(pw)
+    else
+        o.data_page_header = Meta.DataPageHeader(pw)
+    end
     o
 end
 
@@ -498,6 +501,13 @@ function writedeflevels!(pw::PageWriter)
         pw.nbytes_def_levels = 0
     end
     pw
+end
+
+#FUCK:... might not be able to find compatible array if we have to write missings
+
+function writebitshybrid_dictrefs!(pw::PageWriter)
+    pw.nbytes_uncompressed = 0
+    refs = DataAPI.refarray(pw.data)
 end
 
 """
@@ -714,6 +724,7 @@ function writetable!(fw::FileWriter, tbl)
         cw = ColumnWriter(name, v, t;
                           file_path=fw.path,
                           compression_codec=evaloption(fw.options, :compression_codec, name, type),
+                          npages=evaloption(fw.options, :npages, name, type),
                           metadata=evaloption(fw.options, :column_metadata, name, type),
                           compute_statistics=evaloption(fw.options, :compute_statistics, name, type),
                          )

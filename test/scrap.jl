@@ -1,4 +1,4 @@
-using Parquet2, Tables, FilePathsBase, FastParquet
+using Parquet2, Tables, FilePathsBase, FastParquet, PooledArrays
 const Meta = Parquet2.Meta
 using TableOperations; const TO = TableOperations
 using QuickMenus, PrettyPrinting
@@ -34,6 +34,7 @@ test_table() = (floats=1.0:5.0,
                 #bsons=[Dict("a"=>n, "b"=>n+1) for n ∈ 1:5],
                 #byte_arrays=Vector{UInt8}[[0,1], [1,2], [2,3], [3,4], [4,5]],
                 #arrays=[[1,2],[3,4],[5,6,7],missing,[9]],
+                dict=PooledArray(["", "a", "ab", "abc", missing]),
                )
 
 function py_testbuffer(tbl=test_table())
@@ -52,6 +53,7 @@ function testbuffer(tbl=test_table(); kw...)
     fmd = Parquet2.writefile(io, tbl;
                              compression_codec=:snappy,
                              bson_columns=[:bsons],
+                             npages=2,
                              kw...
                             )
     take!(io)
