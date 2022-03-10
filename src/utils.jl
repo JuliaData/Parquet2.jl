@@ -233,6 +233,26 @@ function ntablecolumns(tbl)
     length(isnothing(sch) ? Tables.columnnames(tbl) : sch.names)
 end
 
+"""
+    parqrefs(v::AbstractVector)
+
+For a categorical vector `v`, return the array of references that would be used to represent it in
+a dictionary encoding in the parquet format.  This requires that `v` satisfies the `DataAPI`
+reference array interface.  Note that the number of elements in the output is not deterministic
+since `missing` elements are skipped.
+"""
+function parqrefs(v::AbstractVector{>:Missing}, r::AbstractVector=DataAPI.refarray(v))
+    o = Vector{UInt32}(undef, length(v))
+    k = 1
+    for i ∈ 1:length(v)
+        ismissing(DataAPI.refvalue(v, r[i])) && continue
+        o[k] = r[i] - 1
+        k += 1
+    end
+    resize!(o, k-1)
+end
+parqrefs(v::AbstractVector, r::AbstractVector=DataAPI.refarray(v)) = convert(Vector{UInt32}, r .- 1)
+
 
 #====================================================================================================
     NOTE:

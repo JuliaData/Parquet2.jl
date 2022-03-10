@@ -1,4 +1,7 @@
 
+#====================================================================================================
+       \begin{metadata}
+====================================================================================================#
 # a reverse lookup, we can get this by looking at Metadata.thrift
 const THRIFT_BASE_TYPES = Dict(Bool=>0, Int32=>1, Int64=>2, #Int96=>3,
                                Float32=>4, Float64=>5, Vector{UInt8}=>6,
@@ -278,8 +281,13 @@ end
 function Meta.DictionaryPageHeader(v::AbstractVector, enc::Symbol; is_sorted::Bool=false)
     Meta.DictionaryPageHeader(;num_values=length(v), encoding=thriftenumcode(Meta.Encoding, enc), is_sorted)
 end
+#====================================================================================================
+    \end{metadata}
+====================================================================================================#
 
-
+#====================================================================================================
+    \begin{PageWriter}
+====================================================================================================#
 mutable struct PageWriter{𝒯<:ParquetType,𝒮<:ParquetBitsType,𝒱<:AbstractVector,𝒞}
     type::𝒯
     basetype::𝒮
@@ -313,128 +321,6 @@ end
 function PageWriter(t::ParquetType, v::AbstractVector, enc::Symbol=:plain; kw...)
     s = encodedtype(t) |> parqtype
     PageWriter(t, s, v, enc; kw...)
-end
-
-"""
-    defaultpagepartitions(n, npages)
-
-A default partitioning of `1:n` into `npages`.  Tries to give the same number of values for each with the
-last page being truncated to the remainder.
-
-For example `defaultpagepartitions(10,3) == [1:4, 5:8, 9:10]`.
-"""
-function defaultpagepartitions(n::Integer, npages::Integer)
-    k = 1
-    parts = Vector{UnitRange{Int}}(undef, npages)
-    for i ∈ 1:npages
-        k′ = min(n, k+cld(n, npages)-1)
-        parts[i] = k:k′
-        k = k′ + 1
-    end
-    parts
-end
-
-
-mutable struct ColumnWriter{𝒱<:AbstractVector,𝒯<:ParquetType}
-    parqtype::𝒯
-    data::𝒱
-    name::String
-    file_path::String
-    compression_codec::Symbol
-    compute_statistics::Bool
-    is_dict::Bool
-    metadata::Dict{String,Any}
-    partitions::Vector{UnitRange{Int}}
-
-    # writing state
-    nwritten::Int
-    nuncompressed::Int
-    has_null::Bool
-    thrift_metadata::Union{Nothing,Meta.Column}
-end
-
-function ColumnWriter(name::AbstractString, v::AbstractVector, t::ParquetType=parqtype(eltype(v));
-                      file_path::AbstractString="",
-                      compression_codec::Symbol=:uncompressed,
-                      compute_statistics::Bool=false,
-                      metadata::AbstractDict=Dict(),
-                      is_dict::Bool=!isnothing(DataAPI.refpool(v)),
-                      npages::Integer=1,
-                      partitions::Union{Nothing,AbstractVector}=nothing,
-                     )
-    parts = isnothing(partitions) ? defaultpagepartitions(length(v), npages) : partitions
-    ColumnWriter{typeof(v),typeof(t)}(t, v, name, file_path, compression_codec, compute_statistics,
-                                      is_dict, metadata, parts, 0, 0, false, nothing)
-end
-
-function Base.write(io::IO, cw::ColumnWriter)
-    enctype = encodedtype(cw.parqtype)
-    p₀ = position(io)  # initial position
-    _writepages!(io, cw, parqtype(enctype);
-                 compress=getcompressor(cw.compression_codec),
-                 compute_statistics=cw.compute_statistics,
-                )
-    encs = [:plain]
-    cw.is_dict && push!(encs, :rle_dictionary)
-    cw.has_null && push!(encs, :rle)
-    encs = map(e -> thriftenumcode(Meta.Encoding, e), encs)
-    md = Meta.ColumnMetaData(;_type=thrift_base_type(enctype),
-                             encodings=encs,
-                             path_in_schema=[cw.name],
-                             codec=thrift_codec_code(cw.compression_codec),
-                             num_values=length(cw.data),
-                             total_uncompressed_size=cw.nuncompressed,
-                             total_compressed_size=cw.nwritten,
-                             data_page_offset=p₀,
-                            )
-    # leave metadata field null unless provided dict is non-empty
-    isempty(cw.metadata) || (md.key_value_metadata = pack_thrift_metadata(cw.metadata))
-    o = Meta.Column(;file_offset=p₀, meta_data=md)
-    isempty(cw.file_path) || (o.file_path = cw.file_path)
-    cw.thrift_metadata = o
-    cw.nwritten
-end
-
-function _write_page!(io::IO, cw::ColumnWriter, pw::PageWriter)
-    δ = write(io, pw)
-    cw.nuncompressed += δ - pw.nbytes_compressed + pw.nbytes_uncompressed
-    cw.nwritten += δ
-    cw.has_null = cw.has_null || pw.has_null
-    pw
-end
-
-function _writepages_dictionary!(io::IO, cw::ColumnWriter, s::ParquetBitsType;
-                                 compress=identity, compute_statistics::Bool=false)
-    # write pool
-    pw = PageWriter(cw.parqtype, s, DataAPI.refpool(cw.data), :plain; compress, is_dict_pool=true)
-    _write_page!(io, cw, pw)
-
-    # write refs
-    refs = DataAPI.refarray(cw.data)
-    for p ∈ cw.partitions
-        pw = PageWriter(cw.parqtype, s, view(refs, p), :rle_dictionary; compress)
-        _write_page!(io, cw, pw)
-    end
-end
-function _writepages_default!(io::IO, cw::ColumnWriter, s::ParquetBitsType;
-                              compress=identity,
-                              compute_statistics::Bool=false
-                             )
-    for p ∈ cw.partitions
-        pw = PageWriter(cw.parqtype, s, view(cw.data, p), :plain; compress, compute_statistics)
-        _write_page!(io, cw, pw)
-    end
-end
-
-function _writepages!(io::IO, cw::ColumnWriter, s::ParquetBitsType;
-                      compress=identity,
-                      compute_statistics::Bool=false
-                     )
-    if cw.is_dict
-        _writepages_dictionary!(io, cw, s; compress, compute_statistics)
-    else
-        _writepages_default!(io, cw, s; compress, compute_statistics)
-    end
 end
 
 function Meta.DataPageHeaderV2(pw::PageWriter)
@@ -504,10 +390,13 @@ function writedeflevels!(pw::PageWriter)
 end
 
 #FUCK:... might not be able to find compatible array if we have to write missings
+# this really sucks... want to just put refs in page, but we also need original array
+# because of deflevels...
+# wtf to do here???
 
 function writebitshybrid_dictrefs!(pw::PageWriter)
-    pw.nbytes_uncompressed = 0
-    refs = DataAPI.refarray(pw.data)
+    pw.nbytes_uncompressed = encodehybrid_bitpacked(pw.buffer, pw.data)
+    pw
 end
 
 """
@@ -571,6 +460,144 @@ function Base.write(io::IO, pw::PageWriter)
 end
 
 default_determine_type(v::AbstractVector) = parqtype(eltype(v))
+#====================================================================================================
+       \end{PageWriter}
+====================================================================================================#
+
+#====================================================================================================
+       \begin{ColumnWriter}
+====================================================================================================#
+"""
+    defaultpagepartitions(n, npages)
+
+A default partitioning of `1:n` into `npages`.  Tries to give the same number of values for each with the
+last page being truncated to the remainder.
+
+For example `defaultpagepartitions(10,3) == [1:4, 5:8, 9:10]`.
+"""
+function defaultpagepartitions(n::Integer, npages::Integer)
+    k = 1
+    parts = Vector{UnitRange{Int}}(undef, npages)
+    for i ∈ 1:npages
+        k′ = min(n, k+cld(n, npages)-1)
+        parts[i] = k:k′
+        k = k′ + 1
+    end
+    parts
+end
+
+
+mutable struct ColumnWriter{𝒱<:AbstractVector,𝒯<:ParquetType}
+    parqtype::𝒯
+    data::𝒱
+    name::String
+    file_path::String
+    compression_codec::Symbol
+    compute_statistics::Bool
+    is_dict::Bool
+    dict_refs::Vector{UInt32}  # unfortunately no way around writing this
+    metadata::Dict{String,Any}
+    partitions::Vector{UnitRange{Int}}
+
+    # writing state
+    nwritten::Int
+    nuncompressed::Int
+    has_null::Bool
+    thrift_metadata::Union{Nothing,Meta.Column}
+end
+
+function ColumnWriter(name::AbstractString, v::AbstractVector, t::ParquetType=parqtype(eltype(v));
+                      file_path::AbstractString="",
+                      compression_codec::Symbol=:uncompressed,
+                      compute_statistics::Bool=false,
+                      metadata::AbstractDict=Dict(),
+                      is_dict::Bool=!isnothing(DataAPI.refpool(v)),
+                      npages::Integer=1,
+                      partitions::Union{Nothing,AbstractVector}=nothing,
+                     )
+    refs = is_dict ? parqrefs(v) : Vector{UInt32}()
+    parts = if isnothing(partitions)
+        n = length(is_dict ? refs : v)
+        defaultpagepartitions(n, npages)
+    else
+        partitions
+    end
+    ColumnWriter{typeof(v),typeof(t)}(t, v, name, file_path, compression_codec, compute_statistics,
+                                      is_dict, refs, metadata, parts, 0, 0, false, nothing)
+end
+
+function Base.write(io::IO, cw::ColumnWriter)
+    enctype = encodedtype(cw.parqtype)
+    p₀ = position(io)  # initial position
+    _writepages!(io, cw, parqtype(enctype);
+                 compress=getcompressor(cw.compression_codec),
+                 compute_statistics=cw.compute_statistics,
+                )
+    encs = [:plain]
+    cw.is_dict && push!(encs, :rle_dictionary)
+    cw.has_null && push!(encs, :rle)
+    encs = map(e -> thriftenumcode(Meta.Encoding, e), encs)
+    md = Meta.ColumnMetaData(;_type=thrift_base_type(enctype),
+                             encodings=encs,
+                             path_in_schema=[cw.name],
+                             codec=thrift_codec_code(cw.compression_codec),
+                             num_values=length(cw.data),
+                             total_uncompressed_size=cw.nuncompressed,
+                             total_compressed_size=cw.nwritten,
+                             data_page_offset=p₀,
+                            )
+    # leave metadata field null unless provided dict is non-empty
+    isempty(cw.metadata) || (md.key_value_metadata = pack_thrift_metadata(cw.metadata))
+    o = Meta.Column(;file_offset=p₀, meta_data=md)
+    isempty(cw.file_path) || (o.file_path = cw.file_path)
+    cw.thrift_metadata = o
+    cw.nwritten
+end
+
+function _write_page!(io::IO, cw::ColumnWriter, pw::PageWriter)
+    δ = write(io, pw)
+    cw.nuncompressed += δ - pw.nbytes_compressed + pw.nbytes_uncompressed
+    cw.nwritten += δ
+    cw.has_null = cw.has_null || pw.has_null
+    pw
+end
+
+function _writepages_dictionary!(io::IO, cw::ColumnWriter, s::ParquetBitsType;
+                                 compress=identity, compute_statistics::Bool=false)
+    # write pool
+    pw = PageWriter(cw.parqtype, s, DataAPI.levels(cw.data), :plain; compress, is_dict_pool=true)
+    _write_page!(io, cw, pw)
+
+    # write refs
+    for p ∈ cw.partitions
+        pw = PageWriter(cw.parqtype, s, view(cw.refs, p), :rle_dictionary; compress)
+        _write_page!(io, cw, pw)
+    end
+end
+function _writepages_default!(io::IO, cw::ColumnWriter, s::ParquetBitsType;
+                              compress=identity,
+                              compute_statistics::Bool=false
+                             )
+    for p ∈ cw.partitions
+        pw = PageWriter(cw.parqtype, s, view(cw.data, p), :plain; compress, compute_statistics)
+        _write_page!(io, cw, pw)
+    end
+end
+
+function _writepages!(io::IO, cw::ColumnWriter, s::ParquetBitsType;
+                      compress=identity,
+                      compute_statistics::Bool=false
+                     )
+    if cw.is_dict
+        _writepages_dictionary!(io, cw, s; compress, compute_statistics)
+    else
+        _writepages_default!(io, cw, s; compress, compute_statistics)
+    end
+end
+#====================================================================================================
+       \end{ColumnWriter}
+====================================================================================================#
+
 
 function _validate_table(tbl::Tables.Columns)
     ℓ = length(first(tbl))
@@ -580,7 +607,6 @@ function _validate_table(tbl::Tables.Columns)
         end
     end
 end
-
 
 """
     FileWriter
