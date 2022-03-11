@@ -242,9 +242,9 @@ reference array interface.  Note that the number of elements in the output is no
 since `missing` elements are skipped.
 """
 function parqrefs(v::AbstractVector{>:Missing}, r::AbstractVector=DataAPI.refarray(v))
-    o = Vector{UInt32}(undef, length(v))
+    o = Vector{UInt32}(undef, length(r))
     k = 1
-    for i ∈ 1:length(v)
+    for i ∈ 1:length(r)
         ismissing(DataAPI.refvalue(v, r[i])) && continue
         o[k] = r[i] - 1
         k += 1

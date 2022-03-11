@@ -298,14 +298,18 @@ be uniquely determined... yeah...
 """
 function encodehybrid_bitpacked(io::IO, v::AbstractVector, w::Integer=bitwidth(maximum(v));
                                 write_preface::Bool=true, additional_bytes::Integer=0)
-    # first write total number of bytes
-    nbytes = cld(w*length(v), 8)
-    h = leb128encode(UInt(cld(length(v), 8) << 1) | 1)
+    h = cld(length(v), 8)  # can only give number of values in multiples of 8
+    nbytes = w*h  # number of bytes we'll need
+    H = leb128encode(UInt((h << 1) | 1))
     nbytes += additional_bytes
     k = 0
-    write_preface && (k = write(io, UInt32(nbytes + length(h))))
-    k′ = write(io, h)
-    k′ += bitpack(io, v, w)
+    write_preface && (k += write(io, UInt32(nbytes + length(H))))
+    k += write(io, H)
+    k′ = bitpack(io, v, w)
+    # write padding if needed
+    for i ∈ 1:(nbytes - k′)
+        k += write(io, 0x00)
+    end
     k + k′
 end
 

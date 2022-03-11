@@ -19,8 +19,8 @@ _fastparquet_test_dir() = "/home/expandingman/src/fastparquet/test-data/"
 
 _sparkparq() = joinpath(_fastparquet_test_dir(), "spark-date-empty-rg.parq")
 
-test_table() = (floats=1.0:5.0,
-                ints=1:5,
+test_table() = (#floats=1.0:5.0,
+                #ints=1:5,
                 #ints_missing=[1,missing,3,4,5],
                 #strings=["", "a", "ab", "abc", "abcd"],
                 #strings_missing=["", "a", missing, "abc", "abcd"],
@@ -34,6 +34,7 @@ test_table() = (floats=1.0:5.0,
                 #bsons=[Dict("a"=>n, "b"=>n+1) for n ∈ 1:5],
                 #byte_arrays=Vector{UInt8}[[0,1], [1,2], [2,3], [3,4], [4,5]],
                 #arrays=[[1,2],[3,4],[5,6,7],missing,[9]],
+                #fuck=Union{Missing,UInt32}[0, 1, 2, 3, missing],
                 dict=PooledArray(["", "a", "ab", "abc", missing]),
                )
 
@@ -42,7 +43,7 @@ function py_testbuffer(tbl=test_table())
     tmp = mktemp()
     mktemp() do path, io
         #fastparquet.write(path, df)
-        pyarrowq.write_table(pyarrow.Table.from_pandas(df), path; use_dictionary=false, compression="none")
+        pyarrowq.write_table(pyarrow.Table.from_pandas(df), path; use_dictionary=true, compression="none")
         seekstart(io)
         read(io)
     end
@@ -53,10 +54,14 @@ function testbuffer(tbl=test_table(); kw...)
     fmd = Parquet2.writefile(io, tbl;
                              compression_codec=:snappy,
                              bson_columns=[:bsons],
-                             npages=2,
+                             npages=1,
                              kw...
                             )
     take!(io)
+end
+
+function whatthefuck()
+    v = [0x01, 0x00, 0x00, 0x00, 0x03, 0x02, 0x03, 0xe4]
 end
 
 function fastparquetfile(v::AbstractVector{UInt8}; kw...)
@@ -67,3 +72,11 @@ function fastparquetfile(v::AbstractVector{UInt8}; kw...)
     end
 end
 
+
+#====================================================================================================
+       TODO:
+
+- can *almost* write dict columns... something still going on with nulls
+- I am nervous about DataAPI.refarray if null is present... are we guaranteed to get consistent
+    indexing if we just remove missing? (think it would always have to be first level)
+====================================================================================================#

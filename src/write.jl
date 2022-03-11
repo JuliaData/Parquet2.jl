@@ -3,7 +3,8 @@
        \begin{metadata}
 ====================================================================================================#
 # a reverse lookup, we can get this by looking at Metadata.thrift
-const THRIFT_BASE_TYPES = Dict(Bool=>0, Int32=>1, Int64=>2, #Int96=>3,
+const THRIFT_BASE_TYPES = Dict(Bool=>0, UInt32=>1, UInt64=>2, #Int96=>3,
+                               Int32=>1, Int64=>2,
                                Float32=>4, Float64=>5, Vector{UInt8}=>6,
                                (SVector{N,UInt8} where {N})=>7,
                               )
@@ -297,6 +298,7 @@ mutable struct PageWriter{𝒯<:ParquetType,𝒮<:ParquetBitsType,𝒱<:Abstract
     encoding::Symbol
     is_dict_pool::Bool
     has_null::Bool
+    null_mask::Vector{Bool}
     compute_statistics::Bool
     nbytes_rep_levels::Int
     nbytes_def_levels::Int
@@ -305,14 +307,20 @@ mutable struct PageWriter{𝒯<:ParquetType,𝒮<:ParquetBitsType,𝒱<:Abstract
     buffer_complete::Bool
 end
 
-function PageWriter(t::ParquetType, s::ParquetBitsType, v::AbstractVector, enc::Symbol=:plain;
+function PageWriter(t::ParquetType, s::ParquetBitsType, v::AbstractVector, enc::Symbol=:plain,
+                    nullmask::Union{Nothing,AbstractVector{Bool}}=nothing;
                     compress=identity,
                     is_dict_pool::Bool=false,
                     compute_statistics::Bool=false,
                    )
-    has_null = eltype(v) >: Missing
+    if isnothing(nullmask)
+        has_null = eltype(v) >: Missing
+        nullmask = has_null ? .!ismissing.(v) : Vector{Bool}()
+    else
+        has_null = true  # we always try to write deflevels if this was specified
+    end
     o = PageWriter{typeof(t),typeof(s),typeof(v),typeof(compress)}(t, s, v, IOBuffer(), compress, enc,
-                                                                   is_dict_pool, has_null,
+                                                                   is_dict_pool, has_null, nullmask,
                                                                    compute_statistics,
                                                                    -1, -1, -1, -1, false)
     writebits!(o)
@@ -342,10 +350,11 @@ function Meta.DataPageHeader(pw::PageWriter)
                        )
 end
 
-Meta.DictionaryPageHeader(pw::PageWriter) = Meta.DictionaryPageHeader(pw.data, :rle_dictionary)
+Meta.DictionaryPageHeader(pw::PageWriter) = Meta.DictionaryPageHeader(pw.data, pw.encoding)
 
 function Meta.PageHeader(pw::PageWriter)
-    o = Meta.PageHeader(;_type=thriftenumcode(Meta.PageType, :data_page),#:data_page_v2),
+    t = pw.is_dict_pool ? :dictionary_page : :data_page
+    o = Meta.PageHeader(;_type=thriftenumcode(Meta.PageType, t),
                         uncompressed_page_size=pw.nbytes_uncompressed,
                         compressed_page_size=pw.nbytes_compressed,
                        )
@@ -360,7 +369,7 @@ end
 encoding(pw::PageWriter) = pw.encoding
 isdictpool(pw::PageWriter) = pw.is_dict_pool
 nvalues(pw::PageWriter) = length(pw.data)
-maxdeflevel(pw::PageWriter) = maxdeflevel(pw.data)
+maxdeflevel(pw::PageWriter) = pw.has_null ? 1 : 0
 
 """
     writereplevels!(pw::PageWriter)
@@ -381,21 +390,20 @@ function writedeflevels!(pw::PageWriter)
     pw.nbytes_def_levels = 0
     if pw.has_null
         m = maxdeflevel(pw)
-        # the -4 is from the Int32 prefix giving the total number of bytes
-        pw.nbytes_def_levels += encodehybrid_bitpacked(pw.buffer, .!ismissing.(pw.data), bitwidth(m))
+        pw.nbytes_def_levels += encodehybrid_bitpacked(pw.buffer, pw.null_mask, bitwidth(m))
     else
         pw.nbytes_def_levels = 0
     end
     pw
 end
 
-#FUCK:... might not be able to find compatible array if we have to write missings
-# this really sucks... want to just put refs in page, but we also need original array
-# because of deflevels...
-# wtf to do here???
+#FIX: can't call maximum here
 
 function writebitshybrid_dictrefs!(pw::PageWriter)
-    pw.nbytes_uncompressed = encodehybrid_bitpacked(pw.buffer, pw.data)
+    w = bitwidth(maximum(pw.data))
+    pw.nbytes_uncompressed = leb128encode(pw.buffer, UInt32(w))
+    pw.nbytes_uncompressed += encodehybrid_bitpacked(pw.buffer, pw.data, bitwidth(maximum(pw.data));
+                                                     write_preface=false)
     pw
 end
 
@@ -515,7 +523,7 @@ function ColumnWriter(name::AbstractString, v::AbstractVector, t::ParquetType=pa
                       npages::Integer=1,
                       partitions::Union{Nothing,AbstractVector}=nothing,
                      )
-    refs = is_dict ? parqrefs(v) : Vector{UInt32}()
+    refs = is_dict ? convert(Vector{UInt32}, DataAPI.refarray(v)) : Vector{UInt32}()
     parts = if isnothing(partitions)
         n = length(is_dict ? refs : v)
         defaultpagepartitions(n, npages)
@@ -562,6 +570,9 @@ function _write_page!(io::IO, cw::ColumnWriter, pw::PageWriter)
     pw
 end
 
+#TODO: not even sure if DataAPI functions are in general required to deal with the
+# presence of missing consistent with what we need here...
+
 function _writepages_dictionary!(io::IO, cw::ColumnWriter, s::ParquetBitsType;
                                  compress=identity, compute_statistics::Bool=false)
     # write pool
@@ -570,7 +581,9 @@ function _writepages_dictionary!(io::IO, cw::ColumnWriter, s::ParquetBitsType;
 
     # write refs
     for p ∈ cw.partitions
-        pw = PageWriter(cw.parqtype, s, view(cw.refs, p), :rle_dictionary; compress)
+        v = view(cw.data, p)
+        r = view(cw.dict_refs, p)
+        pw = PageWriter(cw.parqtype, s, parqrefs(cw.data, r), :rle_dictionary, .!ismissing.(v); compress)
         _write_page!(io, cw, pw)
     end
 end
