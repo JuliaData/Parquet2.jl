@@ -261,26 +261,23 @@ function Meta.DataPageHeaderV2(v::AbstractVector, enc::Symbol;
     o
 end
 
-function Meta.DataPageHeader(v::AbstractVector, enc::Symbol;
-                             compute_statistics::Bool=false,
+function Meta.DataPageHeader(n::Integer, enc::Symbol;
+                             statistics::Union{Nothing,Meta.Statistics}=nothing,
                              is_compressed::Bool=false,
                             )
-    o = Meta.DataPageHeader(;num_values=length(v),
+    o = Meta.DataPageHeader(;num_values=n,
                             encoding=thriftenumcode(Meta.Encoding, enc),
                             # pyarrow is very opinionated that the "hybrid" encoding we use is
                             # referred to as rle, *not* bitpacked
                             definition_level_encoding=thriftenumcode(Meta.Encoding, :rle),
                             repetition_level_encoding=thriftenumcode(Meta.Encoding, :rle),
                            )
-    if compute_statistics
-        n_nulls = count(ismissing, v)
-        o.statistics = Meta.Statistics(v; n_nulls)
-    end
+    isnothing(statistics) || (o.statistics = statistics)
     o
 end
 
-function Meta.DictionaryPageHeader(v::AbstractVector, enc::Symbol; is_sorted::Bool=false)
-    Meta.DictionaryPageHeader(;num_values=length(v), encoding=thriftenumcode(Meta.Encoding, enc), is_sorted)
+function Meta.DictionaryPageHeader(n::Integer, enc::Symbol; is_sorted::Bool=false)
+    Meta.DictionaryPageHeader(;num_values=n, encoding=thriftenumcode(Meta.Encoding, enc), is_sorted)
 end
 #====================================================================================================
     \end{metadata}
@@ -331,6 +328,8 @@ function PageWriter(t::ParquetType, v::AbstractVector, enc::Symbol=:plain; kw...
     PageWriter(t, s, v, enc; kw...)
 end
 
+nvalues(pw::PageWriter) = length(pw.has_null ? pw.null_mask : pw.data)
+
 function Meta.DataPageHeaderV2(pw::PageWriter)
     Meta.DataPageHeaderV2(pw.data, encoding(pw);
                           compute_statistics=pw.compute_statistics,
@@ -344,13 +343,19 @@ end
 #(assuming I'm reading the spec right).  I can't manage to validate it right now, I don't think
 #fastparquet is actually testing it
 function Meta.DataPageHeader(pw::PageWriter)
-    Meta.DataPageHeader(pw.data, encoding(pw);
-                        compute_statistics=pw.compute_statistics,
-                        is_compressed=(pw.compress ≠ identity),
+    # these are probably always broken for dicts...
+    stats = if pw.compute_statistics
+        n_nulls = sum(1 - m for m ∈ pw.null_mask)
+        Meta.Statistics(pw.data; n_nulls)
+    else
+        nothing
+    end
+    Meta.DataPageHeader(nvalues(pw), encoding(pw);
+                        statistics=stats, is_compressed=(pw.compress ≠ identity)
                        )
 end
 
-Meta.DictionaryPageHeader(pw::PageWriter) = Meta.DictionaryPageHeader(pw.data, pw.encoding)
+Meta.DictionaryPageHeader(pw::PageWriter) = Meta.DictionaryPageHeader(nvalues(pw), pw.encoding)
 
 function Meta.PageHeader(pw::PageWriter)
     t = pw.is_dict_pool ? :dictionary_page : :data_page
@@ -530,8 +535,9 @@ function ColumnWriter(name::AbstractString, v::AbstractVector, t::ParquetType=pa
     else
         partitions
     end
+    has_null = eltype(v) >: Missing
     ColumnWriter{typeof(v),typeof(t)}(t, v, name, file_path, compression_codec, compute_statistics,
-                                      is_dict, refs, metadata, parts, 0, 0, false, nothing)
+                                      is_dict, refs, metadata, parts, 0, 0, has_null, nothing)
 end
 
 function Base.write(io::IO, cw::ColumnWriter)
@@ -583,7 +589,8 @@ function _writepages_dictionary!(io::IO, cw::ColumnWriter, s::ParquetBitsType;
     for p ∈ cw.partitions
         v = view(cw.data, p)
         r = view(cw.dict_refs, p)
-        pw = PageWriter(cw.parqtype, s, parqrefs(cw.data, r), :rle_dictionary, .!ismissing.(v); compress)
+        nm = cw.has_null ? .!ismissing.(v) : nothing
+        pw = PageWriter(cw.parqtype, s, parqrefs(cw.data, r), :rle_dictionary, nm; compress)
         _write_page!(io, cw, pw)
     end
 end

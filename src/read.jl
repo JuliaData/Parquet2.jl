@@ -443,7 +443,7 @@ end
 
 #TODO: docs!
 """
-function load(c::Column)
+function columnload(c::Column)
     # ignore unsupported nested column types
     if c.type isa Union{ParqTree,ParqMap,ParqList}
         @warn("column \"$(name(c))\" is nested and not supported by Parquet2.jl")
@@ -453,13 +453,18 @@ function load(c::Column)
         (juliamissingtype(c) ≡ Missing) && return Fill(missing, nvalues(c))
         co = AbstractColumnLoader(c)
         load!(co)
-        o = values(co)
-        has_any_statistics(c.statistics) && (o = VectorWithStatistics(c.statistics, o))
-        o
+        co
     catch e
         @error("column \"$(name(c))\" hit an error when loading", exception=e, column=c)
         rethrow(e)
     end
+end
+
+function load(c::Column)
+    co = columnload(c)
+    o = values(co)
+    has_any_statistics(c.statistics) && (o = VectorWithStatistics(c.statistics, o))
+    o
 end
 load(rg::RowGroup, n::Union{Integer,AbstractString}) = load(rg[n])
 
