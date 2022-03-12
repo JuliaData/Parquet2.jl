@@ -423,7 +423,7 @@ end
 
 function AbstractColumnLoader(c::Column)
     pt = parqtype(c)
-    if pt isa ParqString  # we *always* do this for now because GC catastrophe
+    if pt isa ParqString
         #if c.allow_string_copying
         #    ColumnStringLoader(c)
         #else

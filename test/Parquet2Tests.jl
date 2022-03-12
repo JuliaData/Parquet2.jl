@@ -5,7 +5,7 @@ using Parquet2
 using ReTest, Random, Dates, DecFP
 using Tables
 
-using Parquet2: Dataset
+using Parquet2: Dataset, writefile
 
 const ≐ = isequal
 
@@ -25,8 +25,23 @@ function table_compare(df1, df2)
     end
 end
 
+# we set npages to 2 for a somewhat trickier test case
+function write_file_buffer(tbl; npages=2, kw...)
+    io = IOBuffer()
+    writefile(io, tbl; npages, kw...)
+    take!(io)
+end
 
-@testset "reference" begin
+# we deliberately do this awkwardly to test reading/writing by filename
+function write_file(𝒻, tbl)
+    path = tempname()
+    writefile(path, tbl)
+    𝒻(path)
+    isfile(path) && rm(path)
+end
+
+
+@testset "read_reference" begin
     @testset "std" begin
         tbl = standard_test_table()
         @testset "fastparquet" begin
@@ -112,6 +127,36 @@ end
             table_compare(tbl, ds)
         end
     end
+end
+
+@testset "write_reference" begin
+    @testset "std" begin
+        tbl = standard_test_table()
+        @testset "buffer" begin
+            v = write_file_buffer(tbl)
+            table_compare(Dataset(v), tbl)
+        end
+        @testset "file" begin
+            write_file(tbl) do path
+                table_compare(Dataset(path), tbl)
+            end
+        end
+    end
+
+    @testset "rand" begin
+        tbl = random_test_table()
+        @testset "buffer" begin
+            v = write_file_buffer(tbl)
+            table_compare(Dataset(v), tbl)
+        end
+        @testset "file" begin
+            write_file(tbl) do path
+                table_compare(Dataset(path), tbl)
+            end
+        end
+    end
+
+    #TODO: still need to test types not covered by the standard tables
 end
 
 

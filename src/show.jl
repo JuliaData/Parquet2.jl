@@ -54,3 +54,8 @@ function Base.show(io::IO, c::Column)
         end
     end
 end
+
+function Base.show(io::IO, fw::FileWriter)
+    printstyled(io, "✏ ", color=:blue)
+    print(io, typeof(fw), "(", fw.path, ")")
+end

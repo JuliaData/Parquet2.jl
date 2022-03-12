@@ -87,9 +87,8 @@ end
     PooledVector <: AbstractVector
 
 A simple implementation of a "pooled" (or "dictionary encoded) rank-1 array, providing read-only access.
-
-In the future this type should be replaced by that provided by PooledArrays.jl, see the issue
-[here](https://github.com/JuliaData/PooledArrays.jl/issues/72).
+The underlying references and value pool are required to have the form naturally returned when reading
+from a parquet.
 """
 struct PooledVector{𝒯,ℛ<:AbstractVector{<:Union{Integer,Missing}},𝒱} <: AbstractVector{𝒯}
     pool::𝒱
@@ -106,8 +105,13 @@ Base.size(v::PooledVector) = size(v.refs)
 
 Base.IndexStyle(::Type{<:PooledVector}) = IndexLinear()
 
-DataAPI.refarray(v::PooledVector) = v.refs
-DataAPI.refpool(v::PooledVector) = v.pool
+DataAPI.refarray(v::PooledVector) = replace(v.refs, missing=>typemax(UInt32))
+DataAPI.refpool(v::PooledVector) = Dict(UInt32.(0:(length(v.pool)-1)) .=> v.pool)
+function DataAPI.refpool(v::PooledVector{>:Missing})
+    o = Dict(UInt32.(0:(length(v.pool)-1)) .=> v.pool)
+    o[typemax(UInt32)] = missing
+    o
+end
 DataAPI.levels(v::PooledVector) = v.pool
 
 Base.@propagate_inbounds function Base.getindex(v::PooledVector, i::Int)
@@ -115,8 +119,51 @@ Base.@propagate_inbounds function Base.getindex(v::PooledVector, i::Int)
     @inbounds v.pool[v.refs[i]+1]
 end
 
-Base.@propagate_inbounds function Base.getindex(v::PooledVector{Union{𝒯,Missing}}, i::Int) where {𝒯}
+Base.@propagate_inbounds function Base.getindex(v::PooledVector{>:Missing}, i::Int)
     @boundscheck checkbounds(v, i)
     @inbounds ismissing(v.refs[i]) ? missing : v.pool[v.refs[i]+1]
 end
 
+
+"""
+    parqpool(v::AbstractVector)
+
+Create a categorical array value pool from `v` appropriate for serialization to parquet.
+"""
+parqpool(v::AbstractVector) = unique(skipmissing(v))
+
+"""
+    ParqRefVector <: AbstractVector
+
+An array wrapper for an `AbstractVector` which acts as a reference array for the wrapped vector
+for its dictionary encoding.
+
+Indexing this returns a `UInt32` reference, unless the underlying vector is `missing` at that
+index, in which case it returns `missing`.
+"""
+struct ParqRefVector{𝒯,𝒮,𝒱<:AbstractVector} <: AbstractVector{𝒯}
+    orig::𝒱
+    invpool::OrderedDict{𝒮,UInt32}
+end
+
+function ParqRefVector(v::AbstractVector, pool=parqpool(v))
+    𝒯 = eltype(v) >: Missing ? Union{UInt32,Missing} : UInt32
+    𝒮 = nonmissingtype(eltype(v))
+    invpool = OrderedDict(pool .=> UInt32.(0:(length(pool)-1)))
+    ParqRefVector{𝒯,nonmissingtype(eltype(v)),typeof(v)}(v, invpool)
+end
+
+getpool(r::ParqRefVector) = collect(keys(r.invpool))
+
+Base.parent(r::ParqRefVector) = r.orig
+Base.size(r::ParqRefVector) = size(parent(r))
+Base.IndexStyle(::Type{<:ParqRefVector}) = IndexLinear()
+
+Base.@propagate_inbounds function Base.getindex(r::ParqRefVector, i::Int)
+    @boundscheck checkbounds(r, i)
+    @inbounds r.invpool[r.orig[i]]
+end
+Base.@propagate_inbounds function Base.getindex(r::ParqRefVector{>:Missing}, i::Int)
+    @boundscheck checkbounds(r, i)
+    @inbounds ismissing(r.orig[i]) ? missing : r.invpool[r.orig[i]]
+end

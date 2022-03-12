@@ -373,7 +373,6 @@ end
 
 encoding(pw::PageWriter) = pw.encoding
 isdictpool(pw::PageWriter) = pw.is_dict_pool
-nvalues(pw::PageWriter) = length(pw.data)
 maxdeflevel(pw::PageWriter) = pw.has_null ? 1 : 0
 
 """
@@ -401,8 +400,6 @@ function writedeflevels!(pw::PageWriter)
     end
     pw
 end
-
-#FIX: can't call maximum here
 
 function writebitshybrid_dictrefs!(pw::PageWriter)
     w = bitwidth(maximum(pw.data))
@@ -500,7 +497,7 @@ function defaultpagepartitions(n::Integer, npages::Integer)
 end
 
 
-mutable struct ColumnWriter{𝒱<:AbstractVector,𝒯<:ParquetType}
+mutable struct ColumnWriter{𝒱<:AbstractVector,𝒯<:ParquetType,ℛ}
     parqtype::𝒯
     data::𝒱
     name::String
@@ -508,7 +505,7 @@ mutable struct ColumnWriter{𝒱<:AbstractVector,𝒯<:ParquetType}
     compression_codec::Symbol
     compute_statistics::Bool
     is_dict::Bool
-    dict_refs::Vector{UInt32}  # unfortunately no way around writing this
+    dict_refs::ℛ
     metadata::Dict{String,Any}
     partitions::Vector{UnitRange{Int}}
 
@@ -528,7 +525,7 @@ function ColumnWriter(name::AbstractString, v::AbstractVector, t::ParquetType=pa
                       npages::Integer=1,
                       partitions::Union{Nothing,AbstractVector}=nothing,
                      )
-    refs = is_dict ? convert(Vector{UInt32}, DataAPI.refarray(v)) : Vector{UInt32}()
+    refs = is_dict ? ParqRefVector(v) : nothing
     parts = if isnothing(partitions)
         n = length(is_dict ? refs : v)
         defaultpagepartitions(n, npages)
@@ -536,8 +533,8 @@ function ColumnWriter(name::AbstractString, v::AbstractVector, t::ParquetType=pa
         partitions
     end
     has_null = eltype(v) >: Missing
-    ColumnWriter{typeof(v),typeof(t)}(t, v, name, file_path, compression_codec, compute_statistics,
-                                      is_dict, refs, metadata, parts, 0, 0, has_null, nothing)
+    ColumnWriter{typeof(v),typeof(t),typeof(refs)}(t, v, name, file_path, compression_codec, compute_statistics,
+                                                   is_dict, refs, metadata, parts, 0, 0, has_null, nothing)
 end
 
 function Base.write(io::IO, cw::ColumnWriter)
@@ -582,15 +579,15 @@ end
 function _writepages_dictionary!(io::IO, cw::ColumnWriter, s::ParquetBitsType;
                                  compress=identity, compute_statistics::Bool=false)
     # write pool
-    pw = PageWriter(cw.parqtype, s, DataAPI.levels(cw.data), :plain; compress, is_dict_pool=true)
+    pw = PageWriter(cw.parqtype, s, getpool(cw.dict_refs), :plain; compress, is_dict_pool=true)
     _write_page!(io, cw, pw)
 
     # write refs
     for p ∈ cw.partitions
         v = view(cw.data, p)
-        r = view(cw.dict_refs, p)
+        r = collect(skipmissing(view(cw.dict_refs, p)))
         nm = cw.has_null ? .!ismissing.(v) : nothing
-        pw = PageWriter(cw.parqtype, s, parqrefs(cw.data, r), :rle_dictionary, nm; compress)
+        pw = PageWriter(cw.parqtype, s, r, :rle_dictionary, nm; compress)
         _write_page!(io, cw, pw)
     end
 end
@@ -615,7 +612,7 @@ function _writepages!(io::IO, cw::ColumnWriter, s::ParquetBitsType;
     end
 end
 #====================================================================================================
-       \end{ColumnWriter}
+\end{ColumnWriter}
 ====================================================================================================#
 
 
@@ -762,7 +759,7 @@ function writetable!(fw::FileWriter, tbl)
         t = _written_coltype_func(fw.options, name, type)(v)
 
         # note whether column has missings; we use the type because may be future values
-        (type >: Missing && type ≢ Missing) && push!(fw.nulls, name)
+        (type >: Missing) && push!(fw.nulls, name)
 
         # this ensures we try to coerce into previously initialized type if it exists
         t = get!(fw.types, name, t)
@@ -840,5 +837,6 @@ function writefile(io::IO, path::AbstractString, tbl; kw...)
 end
 writefile(io::IO, path::AbstractPath, tbl; kw...) = writefile(io, string(path), tbl; kw...)
 writefile(io::IO, tbl; kw...) = writefile(io, "", tbl; kw...)
-writefile(path::Union{AbstractString,AbstractPath}, tbl; kw...) = open(io -> writefile(io, path, tbl; kw...), path)
-
+function writefile(path::Union{AbstractString,AbstractPath}, tbl; kw...)
+    open(io -> writefile(io, path, tbl; kw...), path; write=true)
+end
