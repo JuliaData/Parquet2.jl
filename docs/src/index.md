@@ -37,10 +37,6 @@ subset of rows in the full table.  `RowGroup`s typically correspond to files.  P
 treats the `RowGroup`s as full tables in-and-of themselves and they can be loaded just like the full
 dataset.
 
-!!! note
-
-    Writing is not yet supported!  See [TODO](@ref).
-
 ## Usage
 
 ### Loading a Dataset

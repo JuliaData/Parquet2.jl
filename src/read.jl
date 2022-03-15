@@ -61,6 +61,14 @@ end
 Base.count(::typeof(!ismissing), v::VectorWithStatistics) = length(v) - count(ismissing, v)
 
 
+"""
+    AbstractColumnLoader{𝒞<:Column,P}
+
+A wrapper of a parquet `Column` to hold outputs and any possible intermediate state
+for deserialization of the column.  Different subtypes are defined for different
+methods of loading the column.  The parameter `P::Bool` indicates whether page
+loading should be parallel.
+"""
 abstract type AbstractColumnLoader{𝒞<:Column,P} end
 
 pageloaders(co::AbstractColumnLoader) = pageloaders(co.column)
@@ -69,6 +77,14 @@ Base.values(co::AbstractColumnLoader) = co.values
 
 parqtype(co::AbstractColumnLoader, pl::PageLoader) = parqtype(pl)
 
+"""
+    ColumnAllocLoader <: AbstractColumnLoader
+
+A `Column` wrapper for loading the column by fully allocating the output array and writing
+values into it as they are read.  Can load pages in parallel or not.
+
+Note that this type is *not* for strings which require their own special loader types.
+"""
 struct ColumnAllocLoader{𝒞<:Column,P,𝒯,ℳ} <: AbstractColumnLoader{𝒞,P}
     column::𝒞
     values::Vector{𝒯}
@@ -83,6 +99,17 @@ function ColumnAllocLoader(c::Column)
 end
 
 
+"""
+    ColumnStringLoader <: AbstractColumnLoader
+
+A `Column` wrapper for deserializing arrays of strings from a parquet file.  The buffer
+allocated at the start of the serializatin will have the same size as the number of
+uncompressed bytes in the column, i.e. it will greatly overestimate the required size.
+
+Note that this laoder can only load page sequentially due to memory and garbage collection
+limitations (i.e. the complexity of doing this in parallel vastly outweighs the typically
+small performance benefits).
+"""
 struct ColumnStringLoader{𝒞<:Column,P,𝒯} <: AbstractColumnLoader{𝒞,P}
     column::𝒞
     values::StringVector{𝒯}
@@ -113,7 +140,16 @@ end
 Base.values(co::ColumnStringLoader) = co.values
 
 
-#TODO: this is extremely tricky because of CacheVector. Not clear how much faster it'll be
+"""
+    ColumnStringViewLoader <: AbstractColumnLoader
+
+A `Column` wrapper for deserializing strings without copying.  The resulting output needs
+to maintain a reference to the original parquet buffer to keep it from being garbage collected,
+therefore using this loader requires keeping the entire parquet `RowGroup` in memory.
+
+**TODO:** The option to use this is currently disabled.  It's a bit tricky because this
+needs to use raw pointers because of garbage collection issues.
+"""
 struct ColumnStringViewLoader{𝒞<:Column,P,𝒯,ℛ} <: AbstractColumnLoader{𝒞,P}
     column::𝒞
     values::Vector{𝒯}
@@ -135,6 +171,13 @@ end
 Base.values(co::ColumnStringViewLoader) = StringViewVector(co.values, co.ref)
 
 
+"""
+    ColumnDictLoader <: AbstractColumnLoader
+
+A `Column` wrapper for loading a parquet dictionary encoded column into a Julia object with analogous structure,
+see [`PooledVector`](@ref).  That is, an array of integer references is allocated, but the values are only
+allocated once per distinct value.  Can load pages in parallel or not.
+"""
 struct ColumnDictLoader{𝒞<:Column,P,𝒯,𝒫} <: AbstractColumnLoader{𝒞,P}
     column::𝒞
     values::Vector{𝒯}  # 𝒯 must be either UInt32 or Union{Missing,UInt32}
@@ -342,6 +385,12 @@ function _loadplain!(co::AbstractColumnLoader, pl::PageLoader)
                )
 end
 
+"""
+    load!(co::AbstractColumnLoader, pl::PageLoader)
+
+Deserialize a single page (wrapped by the page loader `pl`) into the
+column loader output.
+"""
 function load!(co::AbstractColumnLoader, pl::PageLoader)
     reset!(pl)
     _checkreplevels(pl)
@@ -400,6 +449,13 @@ end
 poolvector(c::Column) = Vector{juliatype(c)}()
 
 # sequential
+"""
+    load!(co::AbstractColumnLoader)
+
+Deserialize data from the column wrapped by the column loader object.
+
+This will be sequential or parallel depending on how the loader was initialized.
+"""
 function load!(co::AbstractColumnLoader{𝒞,false}) where {𝒞}
     for pl ∈ pageloaders(co)
         load!(co, pl)
@@ -438,10 +494,12 @@ function AbstractColumnLoader(c::Column)
 end
 
 """
-    load(c::Column)
-    load(rg::RowGroup, n::Union{Integer,AbstractString})
+    columnload(c::Column)
 
-#TODO: docs!
+Deserialize the parquet column returning an `AbstractColumnLoader` object.  The column values can
+be returned from this by calling `values(columnload(c))`.
+
+See [`load`](@ref) which loads values from the column directly.
 """
 function columnload(c::Column)
     # ignore unsupported nested column types
@@ -460,6 +518,16 @@ function columnload(c::Column)
     end
 end
 
+"""
+    load(c::Column)
+    load(rg::RowGroup, column_name)
+    load(ds::Dataset, column_name)
+
+Deserialize values from a parquet column as an `AbstractVector` object.  Options for this
+are defined when the file containing the column is first initialized.
+
+Column name can be either a string column name or an integer column number.
+"""
 function load(c::Column)
     co = columnload(c)
     o = values(co)
