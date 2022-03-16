@@ -237,7 +237,7 @@ function HybridIterator{𝒯}(v::AbstractVector, k::Integer, w::Integer, ℓ::In
     ω = view(v, 1:0)  # we do this purely to determine the type of the view
     HybridIterator{𝒯,typeof(v),typeof(ω)}(v, w, ℓ, nbytes, k)
 end
-function HybridIterator{𝒯}(v::AbstractVector, k::Integer, w::Integer, ℓ::Integer) where {𝒯}
+function HybridIterator{𝒯}(v::AbstractVector, k::Integer, w::Integer, ℓ::Integer, ::Nothing=nothing) where {𝒯}
     nbytes = reinterpret(UInt32, view(v, k:(k+4-1)))[1]
     HybridIterator{𝒯}(v, k+4, w, ℓ, nbytes)
 end
@@ -276,8 +276,9 @@ function Base.iterate(hi::HybridIterator{𝒯}, s::HybridState=HybridState(hi)) 
         η = 8h*hi.width  # number of *bits* of upcoming bitpack
         ℓ = min(hi.ℓ - s.λ, 8h)  # length in number of values of upcoming bitpack
         δ = cld(η, 8)  # number of *bytes* of upcoming bitpack
-        bp = BitUnpackVector{𝒯}(view(hi.v, k:(k+δ-1)), hi.width, min(hi.ℓ - s.λ, 8h))
-        k += δ
+        k′ = min(length(hi.v), k+δ-1)
+        bp = BitUnpackVector{𝒯}(view(hi.v, k:k′), hi.width, min(hi.ℓ - s.λ, 8h))
+        k = k′ + 1
         (bp, HybridState(s.λ + ℓ, k))
     end
 end

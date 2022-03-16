@@ -580,16 +580,20 @@ struct DataPageHeader <: PageHeader
     nrows::Int
     encoding::Symbol
     iscompressed::Bool
+    nbytesdef::Int  # < 0 if not provided
+    nbytesrep::Int  # < 0 if not provided
 end
 
 function DataPageHeader(h::Meta.DataPageHeader, k::Integer=1)
     DataPageHeader(h.num_values, nothing, k, h.num_values,
-                   Symbol(lowercase(enumstr(Meta.Encoding, h.encoding))), false)
+                   Symbol(lowercase(enumstr(Meta.Encoding, h.encoding))), false, -1, -1)
 end
 
 function DataPageHeader(h::Meta.DataPageHeaderV2, k::Integer=1)
     DataPageHeader(h.num_values, h.num_nulls, k, h.num_rows, Symbol(lowercase(enumstr(Meta.Encoding, h.encoding))),
-                   thriftget(h, :is_compressed, true))
+                   thriftget(h, :is_compressed, true), h.definition_levels_byte_length,
+                   h.repetition_levels_byte_length,
+                  )
 end
 
 """
@@ -642,14 +646,7 @@ end
 
 iscompressed(p::Page) = p.ℓ ≠ p.compressed_ℓ
 
-function pagelength(ph::Meta.PageHeader)
-    # this check is needed because it's not in general true that compressed size is smaller
-    if ph.compressed_page_size == ph.uncompressed_page_size
-        ph.uncompressed_page_size
-    else
-        ph.compressed_page_size
-    end
-end
+pagelength(ph::Meta.PageHeader) = ph.compressed_page_size
 
 # this always gives the length of the (decompressed) page view
 nbytes(p::Page) = p.ℓ
@@ -669,6 +666,33 @@ function Page(h::Meta.PageHeader, buf::PageBuffer, k::Integer=1)
 end
 
 Base.view(p::Page, δ::Integer=0) = view(p.buffer, δ)
+
+"""
+    decompressedpageview
+
+Creates the view of page data handling decompression appropriately.  If
+`DataPageHeaderV2` this must be handled carefully since the levels bytes
+are not compressed.  For the old data page format, this simply decompresses
+the entire buffer.  Note that this can allocate if decompression is needed,
+else it is just a view.
+
+**TODO:** This is currently inefficient for `DataPageHeaderV2` as it causes
+extra allocations by concatenating the levels.
+"""
+function decompressedpageview(𝒻, p::Page, v::AbstractVector=view(p))
+    if p.header isa DataPageHeader && p.header.nbytesdef ≥ 0
+        k = p.header.nbytesrep
+        reps = view(v, 1:k)
+        k′ = p.header.nbytesdef
+        defs = view(v, (k+1):(k+k′))
+        k += k′ + 1
+        v = view(v, k:lastindex(v))
+        [reps; defs; 𝒻(v)]
+    else
+        𝒻(v)
+    end
+end
+
 
 struct ColumnData{𝒮<:ParquetBitsType,ℱ<:Fetcher}
     basetype::𝒮
@@ -1028,7 +1052,7 @@ struct PageLoader{𝒯<:ParquetType,𝒮<:ParquetBitsType,ℱ,
     n_non_null::RefValue{Int}
 
     function PageLoader(col::Column{𝒯,𝒮,ℱ}, p::Page{ℰ,ℋ}) where {𝒯,𝒮,ℱ,ℰ,ℋ}
-        v = col.data.decompressor(view(p))
+        v = decompressedpageview(col.data.decompressor, p)
         new{𝒯,𝒮,ℱ,ℰ,ℋ,typeof(v)}(col, p, v, Ref(0), Ref(nvalues(p)))
     end
 end

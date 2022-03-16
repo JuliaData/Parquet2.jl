@@ -351,9 +351,15 @@ function _loaddeflevels!(co::AbstractColumnLoader, pl::PageLoader, v::AbstractVe
         pl.n_non_null[] = n
         return nothing
     end
-    hi = HybridIterator{UInt32}(v, 1, bitwidth(m), n)
+    # figure out whether nbytes is stored in the buffer
+    ν, δ = if pl.page.header.nbytesdef > 0
+        pl.page.header.nbytesdef, 0
+    else
+        nothing, 4  # in this case 4 is from reading nbytes
+    end
+    hi = HybridIterator{UInt32}(v, 1, bitwidth(m), n, ν)
     _, n_null = _loaddeflevels!(co.values, colstartindex(pl), hi)
-    pl.δ[] += hi.nbytes + 4  # the 4 is from reading the number of bytes
+    pl.δ[] += hi.nbytes + δ
     pl.n_non_null[] = n - n_null
     nothing
 end

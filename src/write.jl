@@ -222,7 +222,7 @@ _created_by_string() = "Parquet2.jl"
 
 function Meta.FileMetaData(sch::AbstractVector{Meta.SchemaElement}, rgs::AbstractVector{Meta.RowGroup}, nrows::Integer;
                            metadata::AbstractDict=Dict())
-    o = Meta.FileMetaData(;version=1, schema=sch, num_rows=nrows, row_groups=rgs,
+    o = Meta.FileMetaData(;version=2, schema=sch, num_rows=nrows, row_groups=rgs,
                           key_value_metadata=pack_thrift_metadata(metadata),
                           created_by=_created_by_string(),
                          )

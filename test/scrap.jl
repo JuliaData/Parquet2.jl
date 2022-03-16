@@ -15,27 +15,31 @@ using Cthulhu
 
 includet("genparquet.jl")
 
-_fastparquet_test_dir() = "/home/expandingman/src/fastparquet/test-data/"
+#TODO: testing possible polars issue
+const polars = pyimport("polars")
 
-_sparkparq() = joinpath(_fastparquet_test_dir(), "spark-date-empty-rg.parq")
+function makepolarstest()
+    df = polars.DataFrame(Dict("a"=>[1,2,3], "b"=>["a", "b", "c"]))
+    df.to_parquet("test1.parq", compression="zstd")
+end
 
 test_table() = (floats=1.0:5.0,
                 ints=1:5,
-                ints_missing=[1,missing,3,4,5],
-                strings=["", "a", "ab", "abc", "abcd"],
-                strings_missing=["", "a", missing, "abc", "abcd"],
-                timestamps=DateTime(1970,1,1) .+ Minute.(1:5),
-                timestamps_missing=[DateTime(2001,1,1),missing,DateTime(2001,3,1),DateTime(2001,4,1),DateTime(2001,5,1)],
-                dates=Date(1939,1,1) .+ Day.(1:5),
-                dates_missing=[Date(1993,1,1),missing,Date(1993,1,3),Date(1993,1,4),Date(1993,1,5)],
-                missings=fill(missing, 5),
-                jsons=[Dict("a"=>n, "b"=>n+1) for n ∈ 1:5],
-                jsons_missing=[Dict("a"=>1), missing, Dict("a"=>3), Dict("a"=>4), Dict("a"=>5)],
-                bsons=[Dict("a"=>n, "b"=>n+1) for n ∈ 1:5],
-                byte_arrays=Vector{UInt8}[[0,1], [1,2], [2,3], [3,4], [4,5]],
-                arrays=[[1,2],[3,4],[5,6,7],missing,[9]],
-                dict=PooledArray(["a", "a", "ab", "abc", "ab"]),
-                dict_missing=PooledArray(["a", missing, "ab", "abc", "ab"]),
+                #ints_missing=[1,missing,3,4,5],
+                #strings=["", "a", "ab", "abc", "abcd"],
+                #strings_missing=["", "a", missing, "abc", "abcd"],
+                #timestamps=DateTime(1970,1,1) .+ Minute.(1:5),
+                #timestamps_missing=[DateTime(2001,1,1),missing,DateTime(2001,3,1),DateTime(2001,4,1),DateTime(2001,5,1)],
+                #dates=Date(1939,1,1) .+ Day.(1:5),
+                #dates_missing=[Date(1993,1,1),missing,Date(1993,1,3),Date(1993,1,4),Date(1993,1,5)],
+                #missings=fill(missing, 5),
+                #jsons=[Dict("a"=>n, "b"=>n+1) for n ∈ 1:5],
+                #jsons_missing=[Dict("a"=>1), missing, Dict("a"=>3), Dict("a"=>4), Dict("a"=>5)],
+                #bsons=[Dict("a"=>n, "b"=>n+1) for n ∈ 1:5],
+                #byte_arrays=Vector{UInt8}[[0,1], [1,2], [2,3], [3,4], [4,5]],
+                #arrays=[[1,2],[3,4],[5,6,7],missing,[9]],
+                #dict=PooledArray(["a", "a", "ab", "abc", "ab"]),
+                #dict_missing=PooledArray(["a", missing, "ab", "abc", "ab"]),
                )
 
 function py_testbuffer(tbl=test_table())
@@ -52,16 +56,12 @@ end
 function testbuffer(tbl=test_table(); kw...)
     io = IOBuffer()
     fmd = Parquet2.writefile(io, tbl;
-                             compression_codec=:snappy,
+                             compression_codec=:zstd,
                              bson_columns=[:bsons],
                              npages=2,
                              kw...
                             )
     take!(io)
-end
-
-function whatthefuck()
-    v = [0x01, 0x00, 0x00, 0x00, 0x03, 0x02, 0x03, 0xe4]
 end
 
 function fastparquetfile(v::AbstractVector{UInt8}; kw...)
@@ -72,25 +72,29 @@ function fastparquetfile(v::AbstractVector{UInt8}; kw...)
     end
 end
 
-
-scrap() = quote
-    tbl = test_table()
-    v = testbuffer(tbl)
-
-    ds = Dataset(v)
-    c = ds[1][2]
-    pls = Parquet2.pageloaders(c) |> collect
-    df = DataFrame(ds)
-
-    pyf = pyloadbuffer_fastparquet(v)
-    pya = pyloadbuffer_pyarrow(v)
+function find_data_start(v::AbstractVector, 𝒻=Parquet2.getdecompressor(:zstd))
+    for i ∈ 1:length(v)
+        try
+            return 𝒻(v[i:end])
+        catch
+            @error("nope $i")
+        end
+    end
 end
 
 
-#====================================================================================================
-       TODO:
+scrap() = quote
+    ds = Dataset("yt.parq")
 
-- I am nervous about DataAPI.refarray if null is present... are we guaranteed to get consistent
-    indexing if we just remove missing? (think it would always have to be first level)
-- pyarrow can't read us now for some fucking reason 😠
-====================================================================================================#
+    rg = ds[1]
+    c = rg["payment_type"]
+
+    pls = Parquet2.pageloaders(c) |> collect
+    pl = pls[1]
+end
+
+
+#TODO: handle V2 data pages!!!
+#
+# the fuckage is pretty nasty... not even entirely sure how to get the page length
+# since in that case we are no longer allowed to just use compressed_page_size
