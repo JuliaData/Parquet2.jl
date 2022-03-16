@@ -15,21 +15,14 @@ using Cthulhu
 
 includet("genparquet.jl")
 
-#TODO: testing possible polars issue
-const polars = pyimport("polars")
-
-function makepolarstest()
-    df = polars.DataFrame(Dict("a"=>[1,2,3], "b"=>["a", "b", "c"]))
-    df.to_parquet("test1.parq", compression="zstd")
-end
 
 test_table() = (floats=1.0:5.0,
                 ints=1:5,
-                #ints_missing=[1,missing,3,4,5],
-                #strings=["", "a", "ab", "abc", "abcd"],
-                #strings_missing=["", "a", missing, "abc", "abcd"],
-                #timestamps=DateTime(1970,1,1) .+ Minute.(1:5),
-                #timestamps_missing=[DateTime(2001,1,1),missing,DateTime(2001,3,1),DateTime(2001,4,1),DateTime(2001,5,1)],
+                ints_missing=[1,missing,3,4,5],
+                strings=["", "a", "ab", "abc", "abcd"],
+                strings_missing=["", "a", missing, "abc", "abcd"],
+                timestamps=DateTime(1970,1,1) .+ Minute.(1:5),
+                timestamps_missing=[DateTime(2001,1,1),missing,DateTime(2001,3,1),DateTime(2001,4,1),DateTime(2001,5,1)],
                 #dates=Date(1939,1,1) .+ Day.(1:5),
                 #dates_missing=[Date(1993,1,1),missing,Date(1993,1,3),Date(1993,1,4),Date(1993,1,5)],
                 #missings=fill(missing, 5),
@@ -46,8 +39,8 @@ function py_testbuffer(tbl=test_table())
     df = to_pandas(tbl)
     tmp = mktemp()
     mktemp() do path, io
-        #fastparquet.write(path, df)
-        pyarrowq.write_table(pyarrow.Table.from_pandas(df), path; use_dictionary=true, compression="none")
+        fastparquet.write(path, df)
+        #pyarrowq.write_table(pyarrow.Table.from_pandas(df), path; use_dictionary=true, compression="none")
         seekstart(io)
         read(io)
     end
@@ -93,8 +86,3 @@ scrap() = quote
     pl = pls[1]
 end
 
-
-#TODO: handle V2 data pages!!!
-#
-# the fuckage is pretty nasty... not even entirely sure how to get the page length
-# since in that case we are no longer allowed to just use compressed_page_size
