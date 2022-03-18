@@ -86,15 +86,6 @@ Get the integer code corresponding to member `s` of thrift enum type `t`.
 """
 thriftenumcode(t, s::Symbol) = getproperty(t, Symbol(uppercase(string(s))))
 
-# this is a little dubious but JSON metadata is very common so what the hell
-function _try_json_parse(str::AbstractString)
-    try
-        JSON3.read(str, Dict{String,Any})
-    catch e
-        e isa ArgumentError || rethrow(e)
-    end
-end
-
 """
     unpack_thrift_metadata(obj)
 
@@ -104,9 +95,9 @@ parse values as JSON's since this is a common practice.
 function unpack_thrift_metadata(obj)
     kv = thriftget(obj, :key_value_metadata, nothing)
     isnothing(kv) && return Dict{String,Any}()
-    Dict{String,Any}(κ.key=>_try_json_parse(thriftget(κ, :value, nothing)) for κ ∈ kv)
+    Dict{String,Union{String,Nothing}}(κ.key=>thriftget(κ, :value, nothing) for κ ∈ kv)
 end
-unpack_thrift_metadata(::Nothing) = Dict{String,Any}()
+unpack_thrift_metadata(::Nothing) = Dict{String,Union{String,Nothing}}()
 
 """
     pack_thrift_metadata(dict)

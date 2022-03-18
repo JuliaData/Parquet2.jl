@@ -37,9 +37,7 @@ subset of rows in the full table.  `RowGroup`s typically correspond to files.  P
 treats the `RowGroup`s as full tables in-and-of themselves and they can be loaded just like the full
 dataset.
 
-## Usage
-
-### Loading a Dataset
+## Loading a Dataset
 ```julia
 using FilePathsBase
 using Parquet2: Dataset
@@ -129,6 +127,9 @@ c = Parquet2.load(ds, "col1")  # equivalent to the above
 df = DataFrame(ds)  # load the entire table as a DataFrame
 
 df1 = DataFrame(ds[1])  # load the first RowGroup as a DataFrame
+
+meta = Parquet2.metadata(ds)  # auxiliary metadata can be accessed thusly
+colmeta = Parquet2.metadata(ds[1]["col1"])  # auxiliary metadata by column
 ```
 
 !!! note
@@ -159,6 +160,44 @@ ds = Parquet2.Dataset("/path/to/file")
 
 df = ds |> TO.select(:col1, :col2) |> DataFrame
 ```
+
+## Writing Data
+Files can be written with [`Parquet2.writefile`](@ref).  Tables being written must satisfy [the
+Tables.jl interface](https://tables.juliadata.org/stable/) (most Julia-ecosystem tables such as
+`DataFrame`s already do this).  They can be written to any filesystem which can be written to with
+the `FilePatshBase` interface.
+
+For example
+```julia
+using Parquet2, DataFrames
+
+using Parquet2: writefile
+
+tbl = DataFrame(A=1:5, B=rand(5))
+writefile("testfile.parq", tbl)  # write to disk at testfile.parq
+
+io = IOBuffer()
+writefile(io, tbl)  # write to IO buffer
+
+writefile(Vector{UInt8}, tbl)  # write to an array
+
+tbl = (A=1:5, B=rand(5))  # a NamedTuple is the archetyple Tables.jl copmatible object
+
+writefile("testfile2.parq", tbl;
+          npages=2,  # number of pages per column
+          compression_codec=Dict("A"=>:zstd, "B"=>:snappy),  # compression codec per column
+          column_metadata="A"=>Dict("frank"=>"reynolds"),  # per column auxiliary metadata
+          metadata=Dict("charlie"=>"kelley"),  # file wide metadata
+         )
+```
+
+Note that any option which can be defined per-column such as `npages` and `compression_codec` can be
+specified either by value, in which case it'll be applied to all columns, dictionary per column, or
+pair for a single column.
+
+### Writing Row Groups
+`writefile` uses the Tables.jl `Tables.partitions` function to decide how to group rows into
+`RowGroup`s.  Each partition is written as a single row group.
 
 ## Extensions
 The following packages are available for loading data from alternative (i.e. not the local

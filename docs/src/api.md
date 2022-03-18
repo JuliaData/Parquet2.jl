@@ -13,6 +13,9 @@ Dataset
 RowGroup
 Column
 load
+metadata
+FileWriter
+writefile
 ```
 
 ## Schema and Introspection
@@ -28,7 +31,6 @@ juliamissingtype
 nvalues
 iscompressed
 isdictencoded
-metadata
 pages
 ```
 

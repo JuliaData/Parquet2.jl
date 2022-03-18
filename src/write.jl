@@ -16,7 +16,7 @@ _thrift_repetition_type(hasnulls::Bool) = hasnulls ? 1 : 0
 
 function Meta.KeyValue(p::Pair)
     o = Meta.KeyValue(;key=p[1])
-    (isnothing(p) || ismissing(p)) || (o.value = p[2])
+    (isnothing(p[2]) || ismissing(p[2])) || (o.value = p[2])
     o
 end
 
@@ -157,7 +157,7 @@ end
 
 function Meta.SchemaElement(name::AbstractString, t::ParqTime, hasnulls::Bool=false)
     # we follow Julia's Time type and only ever use nanoseconds
-    u = Meta.TimeUnit(NANOS=Meta.NaonSeconds())
+    u = Meta.TimeUnit(NANOS=Meta.NanoSeconds())
     Meta.SchemaElement(name, t, hasnulls;
                        logicalType=Meta.TimeType(isAdjustedToUTC=false, unit=u))
 end
@@ -436,8 +436,13 @@ end
 
 function writebitsplain!(pw::PageWriter)
     pw.nbytes_uncompressed = 0
-    for x ∈ skipmissing(pw.data)
-        pw.nbytes_uncompressed += writebitsplain(pw.buffer, pw.type, pw.basetype, x)
+    data = skipmissing(pw.data)
+    if pw.type == ParqBool()  # special handling for bools
+        pw.nbytes_uncompressed += bitpack!(pw.buffer, collect(data), 1)
+    else
+        for x ∈ data
+            pw.nbytes_uncompressed += writebitsplain(pw.buffer, pw.type, pw.basetype, x)
+        end
     end
     pw
 end
@@ -471,11 +476,11 @@ end
 
 default_determine_type(v::AbstractVector) = parqtype(eltype(v))
 #====================================================================================================
-       \end{PageWriter}
+\end{PageWriter}
 ====================================================================================================#
 
 #====================================================================================================
-       \begin{ColumnWriter}
+\begin{ColumnWriter}
 ====================================================================================================#
 """
     defaultpagepartitions(n, npages)
@@ -573,9 +578,6 @@ function _write_page!(io::IO, cw::ColumnWriter, pw::PageWriter)
     pw
 end
 
-#TODO: not even sure if DataAPI functions are in general required to deal with the
-# presence of missing consistent with what we need here...
-
 function _writepages_dictionary!(io::IO, cw::ColumnWriter, s::ParquetBitsType;
                                  compress=identity, compute_statistics::Bool=false)
     # write pool
@@ -617,6 +619,7 @@ end
 
 
 function _validate_table(tbl::Tables.Columns)
+    length(tbl) == 0 && return  # don't error on empty table
     ℓ = length(first(tbl))
     for (k, v) ∈ pairs(tbl)
         if length(v) ≠ ℓ
@@ -742,12 +745,15 @@ function writetable!(fw::FileWriter, tbl)
     _validate_table(tbl)
 
     sch = Tables.schema(tbl)
+    names = collect(string.(sch.names))
     if isempty(fw.colnames)
-        fw.colnames = collect(string.(sch.names))
-    elseif string.(sch.names) ≠ fw.colnames
+        fw.colnames = names
+    elseif names ≠ fw.colnames
         throw(ArgumentError("tried to write a table which is incompatible with initialized schema; \
-                            expected columns: $(fw.colnames)"))
+                            expected columns: $(fw.colnames) \
+                            got columns: $names"))
     end
+    length(tbl) == 0 && return fw  # nothing more to do if empty
     nrows = length(first(tbl))
 
     cols = Vector{Meta.Column}(undef, length(tbl))
@@ -840,3 +846,9 @@ writefile(io::IO, tbl; kw...) = writefile(io, "", tbl; kw...)
 function writefile(path::Union{AbstractString,AbstractPath}, tbl; kw...)
     open(io -> writefile(io, path, tbl; kw...), path; write=true)
 end
+function writefile(::Type{Vector{UInt8}}, path::Union{AbstractPath,AbstractString}, tbl; kw...)
+    io = IOBuffer()
+    writefile(io, path, tbl; kw...)
+    take!(io)
+end
+writefile(::Type{Vector{UInt8}}, tbl; kw...) = writefile(Vector{UInt8}, "", tbl; kw...)

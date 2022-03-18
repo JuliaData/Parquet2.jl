@@ -1,4 +1,4 @@
-using Parquet2, Tables, FilePathsBase, FastParquet, PooledArrays
+using Parquet2, Tables, FilePathsBase, FastParquet, PooledArrays, DecFP, UUIDs
 const Meta = Parquet2.Meta
 using TableOperations; const TO = TableOperations
 using QuickMenus, PrettyPrinting
@@ -8,6 +8,7 @@ using Parquet2: leb128encode, leb128decode
 using Parquet2: load, columnload
 using Parquet2: Fetcher, VectorFetcher
 using Parquet2: nrowgroups
+using Parquet2: writefile
 
 using Parquet2: thriftshow
 
@@ -15,24 +16,13 @@ using Cthulhu
 
 includet("genparquet.jl")
 
-
-test_table() = (floats=1.0:5.0,
-                ints=1:5,
-                ints_missing=[1,missing,3,4,5],
-                strings=["", "a", "ab", "abc", "abcd"],
-                strings_missing=["", "a", missing, "abc", "abcd"],
-                timestamps=DateTime(1970,1,1) .+ Minute.(1:5),
-                timestamps_missing=[DateTime(2001,1,1),missing,DateTime(2001,3,1),DateTime(2001,4,1),DateTime(2001,5,1)],
-                #dates=Date(1939,1,1) .+ Day.(1:5),
-                #dates_missing=[Date(1993,1,1),missing,Date(1993,1,3),Date(1993,1,4),Date(1993,1,5)],
-                #missings=fill(missing, 5),
-                #jsons=[Dict("a"=>n, "b"=>n+1) for n ∈ 1:5],
-                #jsons_missing=[Dict("a"=>1), missing, Dict("a"=>3), Dict("a"=>4), Dict("a"=>5)],
-                #bsons=[Dict("a"=>n, "b"=>n+1) for n ∈ 1:5],
-                #byte_arrays=Vector{UInt8}[[0,1], [1,2], [2,3], [3,4], [4,5]],
-                #arrays=[[1,2],[3,4],[5,6,7],missing,[9]],
-                #dict=PooledArray(["a", "a", "ab", "abc", "ab"]),
-                #dict_missing=PooledArray(["a", missing, "ab", "abc", "ab"]),
+test_table() = (dates=Date(1997,1,1) .+ Day.(1:5),
+                times=Time(0) .+ Minute.(1:5),
+                bools=[false,true,false,true,false],
+                bools_missing=[false,missing,false,true,false],
+                jsons=make_json_dicts(5),
+                bsons=make_json_dicts(5),
+                uuids=map(x -> uuid4(), 1:5),
                )
 
 function py_testbuffer(tbl=test_table())
@@ -51,7 +41,7 @@ function testbuffer(tbl=test_table(); kw...)
     fmd = Parquet2.writefile(io, tbl;
                              compression_codec=:zstd,
                              bson_columns=[:bsons],
-                             npages=2,
+                             npages=1,
                              kw...
                             )
     take!(io)
@@ -77,12 +67,13 @@ end
 
 
 scrap() = quote
-    ds = Dataset("yt.parq")
+    v = testbuffer(metadata=Dict("a"=>"what up"),
+                   column_metadata=Dict("bools"=>Dict("b"=>"1")),
+                  )
 
-    rg = ds[1]
-    c = rg["payment_type"]
+    ds = Dataset(v)
+    c = ds[1]["bools"]
 
-    pls = Parquet2.pageloaders(c) |> collect
-    pl = pls[1]
+    df = DataFrame(ds)
 end
 

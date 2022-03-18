@@ -2,7 +2,7 @@ module Parquet2Tests
 __revise_mode__ = :eval  # required for Revise to work with ReTest
 
 using Parquet2
-using ReTest, Random, Dates, DecFP
+using ReTest, Random, Dates, DecFP, UUIDs
 using Tables
 
 using Parquet2: Dataset, writefile
@@ -25,13 +25,6 @@ function table_compare(df1, df2)
     end
 end
 
-# we set npages to 2 for a somewhat trickier test case
-function write_file_buffer(tbl; npages=2, kw...)
-    io = IOBuffer()
-    writefile(io, tbl; npages, kw...)
-    take!(io)
-end
-
 # we deliberately do this awkwardly to test reading/writing by filename
 function write_file(𝒻, tbl)
     path = tempname()
@@ -41,7 +34,7 @@ function write_file(𝒻, tbl)
 end
 
 
-@testset "read_reference" begin
+@testset "read" begin
     @testset "std" begin
         tbl = standard_test_table()
         @testset "fastparquet" begin
@@ -129,11 +122,11 @@ end
     end
 end
 
-@testset "write_reference" begin
+@testset "write" begin
     @testset "std" begin
         tbl = standard_test_table()
         @testset "buffer" begin
-            v = write_file_buffer(tbl)
+            v = writefile(Vector{UInt8}, tbl; compression_codec=:zstd)
             table_compare(Dataset(v), tbl)
         end
         @testset "file" begin
@@ -146,7 +139,7 @@ end
     @testset "rand" begin
         tbl = random_test_table()
         @testset "buffer" begin
-            v = write_file_buffer(tbl)
+            v = writefile(Vector{UInt8}, tbl; compression_codec=:snappy)
             table_compare(Dataset(v), tbl)
         end
         @testset "file" begin
@@ -156,7 +149,56 @@ end
         end
     end
 
-    #TODO: still need to test types not covered by the standard tables
+    @testset "extra_types" begin
+        tbl = (dates=Date(1997,1,1) .+ Day.(1:5),
+               times=Time(0) .+ Minute.(1:5),
+               bools=[false,true,false,true,false],
+               bools_missing=[false,missing,false,true,false],
+               jsons=make_json_dicts(5),
+               bsons=make_json_dicts(5),
+               uuids=UUID.(UInt128.(1:5)),
+               # decimals not yet supported
+              )
+        v = writefile(Vector{UInt8}, tbl; bson_columns=["bsons"])
+        table_compare(Dataset(v), tbl)
+    end
+
+    @testset "empty" begin
+        tbl = (;)
+        v = writefile(Vector{UInt8}, tbl)
+        @test isempty(Tables.columntable(Dataset(v)))
+    end
+
+    @testset "partitions" begin
+        tbls = ((A=1:3,), (A=4:6,))
+        io = IOBuffer()
+        fw = Parquet2.FileWriter(io)
+        Parquet2.writeiterable!(fw, tbls)
+        v = take!(io)
+        ds = Dataset(v)
+        table_compare(ds[1], tbls[1])
+        table_compare(ds[2], tbls[2])
+    end
+
+end
+
+# extra functionality that doesn't quite fit into reading or writing alone
+@testset "auxiliary" begin
+    @testset "metadata" begin
+        tbl = standard_test_table(5)
+        file_metadata = Dict("pepe"=>"silvia", "carol"=>"hr")
+        col_metadata_1 = Dict("mac"=>nothing)
+        col_metadata_2 = Dict("dennis"=>"reynolds")
+        v = writefile(Vector{UInt8}, tbl;
+                      metadata=file_metadata,
+                      column_metadata=Dict("ints"=>col_metadata_1, "floats"=>col_metadata_2),
+                     )
+        ds = Dataset(v)
+        table_compare(ds, tbl)
+        @test Parquet2.metadata(ds) == file_metadata
+        @test Parquet2.metadata(ds[1]["ints"]) == col_metadata_1
+        @test Parquet2.metadata(ds[1]["floats"]) == col_metadata_2
+    end
 end
 
 

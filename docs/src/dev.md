@@ -107,3 +107,8 @@ This would require a comprehensive implementation of
 ["Dremel"](https://en.wikipedia.org/wiki/Dremel_(software)), ideally one that is not even specific
 to parquet.  A full implementation of nested columns would likely involve a radical overhaul of
 Parquet2.jl internals.  I very consciously decided *not* to implement it when I started.
+
+### support decimal writing
+The issue with decimals is that the scale and precision need to be determined for an entire column
+(or at least entire column within a row-group) rather than per value.  As we don't currently have
+any mechanism to do this, decimals are currently unsupported.

@@ -5,14 +5,6 @@
 
 ----------------------------------------------------
 
-**TESTERS WANTED!**  This package is being developed and could use more stress testing to make it
-robust!  Parquet can be tricky to implement because different applications do things differently,
-and some may take the specification as mere suggestion.  If you are interested in this package,
-please try it out and open an issue if you are having trouble.  This is much more likely to be
-helpful if you can freely provide a subset of the data.
-
-----------------------------------------------------
-
 A pure Julia implementation of the [apache parquet
 format](https://github.com/apache/parquet-format).
 
@@ -47,6 +39,13 @@ s3ds = Parquet2.Dataset("s3://path/to/file")
 
 # can load multi-file datasets
 dsd = Parquet2.Dataset("/path/to/directory/")
+
+# write a file
+df = DataFrame(A=1:5, B=randn(5))
+Parquet2.writefile("/path/to/directory/", df)
+
+# write a file to S3
+Parquet2.writefile("s3://path/to/file", df)
 ```
 
 For more information please see [the documentation](https://ExpandingMan.gitlab.io/Parquet2.jl/).
