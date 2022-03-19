@@ -39,6 +39,17 @@ for PT ∈ (:ParqDateTime, :ParqDate, :ParqTime)
     @eval convertvalue(::$PT, ::Missing) = missing
 end
 
+"""
+    VectorWithStatistics{𝒯,𝒱<:AbstractVector{𝒯}} <: AbstractVector{𝒯}
+
+A wrapper for an `AbstractVector` object which can store the following statistics:
+- minimum value, accessible with `minimum`
+- maximum value, accessible with `maximum`
+- number of missings, accessible with `count(ismissing, v)`
+
+Methods are provided so that the stored values are returned rather than re-computing the values when
+these functions are called.
+"""
 struct VectorWithStatistics{𝒯,𝒱<:AbstractVector{𝒯}} <: AbstractVector{𝒯}
     statistics::ColumnStatistics  # for now this is not fully typed in case of nulls
     data::𝒱

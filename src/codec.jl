@@ -225,6 +225,14 @@ but it seems worth the tiny cost in performance
 ====================================================================================================#
 
 # 𝒲 is the type of the view of 𝒱 (may not be easy to infer if 𝒱 is a view
+"""
+    HybridIterator
+
+An iterable object for iterating over the parquet "hybrid encoding" described
+[here](https://github.com/apache/parquet-format/blob/master/Encodings.md#run-length-encoding--bit-packing-hybrid-rle--3).
+
+Each item in the collection is an `AbstractVector` with decoded values.
+"""
 struct HybridIterator{𝒯,𝒱<:AbstractVector{UInt8},𝒲<:AbstractVector}
     v::𝒱
     width::Int

@@ -10,12 +10,15 @@ CurrentModule = Parquet2
 ## Basic Usage
 ```@docs
 Dataset
+readfile
+ColumnOption
 RowGroup
 Column
 load
 metadata
 FileWriter
 writefile
+writeiterable!
 ```
 
 ## Schema and Introspection
@@ -24,6 +27,11 @@ SchemaNode
 PartitionNode
 Page
 ColumnStatistics
+VectorWithStatistics
+
+PageHeader
+DataPageHeader
+DictionaryPageHeader
 
 parqtype
 juliatype
@@ -32,6 +40,7 @@ nvalues
 iscompressed
 isdictencoded
 pages
+pages!
 ```
 
 ## Internals

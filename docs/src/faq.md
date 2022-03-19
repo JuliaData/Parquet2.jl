@@ -71,3 +71,24 @@ if computational performance is a major issue.
 
 Of course, if you are experiencing performance difficulties which you believe are due to this
 package, please [open an issue](https://gitlab.com/ExpandingMan/Parquet2.jl/-/issues).
+
+
+## I'm having trouble reading parquet consisting of multiple files
+We *intend* to support the following multi-file formats:
+- The "hive" directory format in which files are written in a tree with directory names providing
+    column names and values.
+- Directories in which multiple files with identical schema are stored in the same directory.
+
+Unfortunately, as far as I can tell, there is nothing resembling a formal specification for either
+of these cases, making them very hard to support reliably.  We believe that most writers do these
+consistently following some apache implementation, but it's not even entirely clear this is the
+case, so it remains to be seen whether it is even possible to support all multi-file use cases
+without the user needing to specify additional metadata.
+
+Therefore, it's unsurprising if there are multi-file edge cases that are not correctly handled by
+Parquet2 yet.  If you encounter a case in which Parquet2 is not behaving correctly, please
+[open an issue](https://gitlab.com/ExpandingMan/Parquet2.jl/-/issues), but be aware that it might be
+difficult or impossible to cover your case if you cannot provide a minimum working sample.
+
+Of course, in the worst case scenario, you should be able to read in files individually in a loop.
+

@@ -646,38 +646,48 @@ FileWriter(path; kw...)
 - `path`: the path of the file being written.  This is used in parquet metadata which is why it is possible
     to specify the path separately from the IO-stream.
 
-**Keyword Arguments:**
-- `compression_codec=:uncompressed`: *column-wise*, the compression codec to use when writing data.
-- `column_metadata=Dict()`: *column-wise*, metadata to be written.  This is stored in the parquet format metadata
-    and can be obtained through a parquet-reader API.
-- `compute_statistics=false`: *column set* for which to compute statistics to be stored in parquet metadata.
-- `json_columns=reasonable_default`: *column set* to encode as JSON.  By default, columns which cannot be
-    serialized in a more direct way (dictionaries, most arrays) will be serialized as JSON.
-- `bson_columns=[]`: *column set* to encode as BSON.  By default, no columns are encoded this way, and JSON
-    is preferred for columns for which special serialization is necessary.
+### Keyword Arguments
+The following arguments are relevant for the entire file:
+- `metadata` (`Dict()`): Additional metadata to append at file-level.  Must provide an `AbstractDict`, the
+    keys and values must both be strings.  This can be accessed from a written file with [`Parquet2.metadata`](@ref).
 
-### *Column-wise* Arguments
-Keyword arguments above which are described as "column-wise" take an argument which allows the serializer to
-decide on an option for each column.  Such an argument can be any one of the following:
-- A function with the signature `(name::String, eltype::Type)` which returns the option for a column with name `name`
-    and element type `eltype`.
-- A symbol (if applicable) specifying an option to be used for all columns.  For example, `compression_codec=:snappy`
-    causes all columns to be compressed with the "snappy" algorithm.
-- A dictionary with string or symbol keys in which the keys are the column names and the values are the option
-    to be used.  The default value of the argument will be used if a key is not present.  For example,
-    `Dict("col1"=>:gzip)` causes the column named `"col1"` to be `gzip` compressed, while the rest will not be
-    compressed as the default option is `:uncompressed`.
-- A `NamedTuple` which is used the same way as the previously described dictionary (i.e. the keys are column names,
-    values are arguments).
+The following arguments apply to specific columns and can be provided as a single value, `NamedTuple`, `AbstractDict`
+or `ColumnOption`.  See [`ColumnOption`](@ref) for details.
+- `npages` (`1`): The number of pages to write.  Some parquet readers are more efficient at reading multiple pages
+    for large numbers of columns, but for the most part there's no reason to change this.
+- `compression_codec` (`:uncompressed`): Compression codec to use.  Available options are `:uncompressed`,
+    `:snappy`, `:gzip` and `:zstd`.
+- `column_metadata` (`Dict()`): Additional metadata for specific columns.  This works the same way as file-level
+    `metadata` and must be a dictionary with string keys and values.  Can be accessed from a written file by
+    calling [`Parquet2.metadata`](@ref) on column objects.
+- `compute_statistics` (`false`): Whether column statistics (minimum, maximum, number of nulls) should be computed
+    when the file is written and stored in metadata.  When read back with `Dataset`, the loaded columns will
+    be wrapped in a struct allowing these statistics to be efficiently retrieved, see [`VectorWithStatistics`](@ref).
+- `json_columns` (`false`): Columns which should be JSON encoded.  Columns with types which can be naturally
+    encoded as JSON but which have no other supported types, that is `AbstractVector` and `AbstractDict` columns,
+    will be JSON encoded regardless of the value of this argument.
+- `bson_columns` (`false`): Columns which should be BSON encoded.  By default, columns which need special encoding
+    are JSON encoding, so they must be specified here to force them to be BSON.
 
-### *Column set* Arguments
-Keyword arguments above which are described as "column set" take an argument which describe a set of columns
-for which a boolean option is true.  Such an argument can be any one of the following
-- A function with the signature `(name::String, eltype::Type)` which returns a boolean for a column with the name
-    `name` and element type `eltype`.
-- A boolean, specifying the option for all columns.  For example `compute_statistics=true` will cause statistics
-    to be computed for all columns.
-- An `AbstractVector` or `AbstractSet` containing a set of column names for which the option is `true` (else `false`).
+## Examples
+```julia
+open(filename, write=true) do io
+    fw = Parquet2.FileWriter(io)
+    Parquet2.writeiterable!(io, tbls)  # write tables as separate row groups, finalization is done automatically
+end
+
+df = DataFrame(A=1:5, B=randn(5))
+
+# use `writefile` to write in a single call
+writefile(filename, df)
+
+# write to `IO` object
+io = IOBuffer()
+writefile(io, df)
+
+# write to an `AbstractVector` buffer.
+v = writefile(Vector{UInt8}, df)
+```
 """
 mutable struct FileWriter{ℐ<:IO}
     io::ℐ
@@ -831,11 +841,11 @@ writefile!(fw::FileWriter, tbl) = writeiterable!(fw, Tables.partitions(tbl))
     writefile(path, tbl; kw...)
 
 Write the Tables.jl compatible table `tbl` to the `IO` or the file at `path`.  Note that the path is used in
-parquet metadata, which is why it is possible to specify the path separately from the `io` stream.
+parquet metadata, which is why it is possible to specify the path separately from the `io` stream.  See
+[`FileWriter`](@ref) for a description of all possible arguments.
 
 This function writes a file all in one call.  Files will be written as one parquet row group per table partition.
-An intermediate [`FileWriter`](@ref) object is used, please see the documentation for `FileWriter` for descriptions
-of the keyword arguments.
+An intermediate [`FileWriter`](@ref) object is used.
 """
 function writefile(io::IO, path::AbstractString, tbl; kw...)
     fw = FileWriter(io, path; kw...)

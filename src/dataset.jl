@@ -5,13 +5,13 @@
 A complete parquet dataset created from top-level parquet metadata.  Each `Dataset` is an indexable collection of
 [`RowGroup`](@ref)s each of which is a Tables.jl compatible columnar table in its own right.  The
 `Dataset` is a [Tables.jl compatible](https://tables.juliadata.org/dev/) columnar table consisting of (lazily
-by default) concatenated `RowGroup`s.  A `Dataset` can consist of data in any number of files, but it is unaware
-of files which are not referred to by the metadata regardless of directory structure.
+by default) concatenated `RowGroup`s.  A `Dataset` can consist of data in any number of files depending on the
+directory structure of the referenced parquet.
 
 ## Constructors
 ```julia
-Dataset(fm::FileManager; support_legacy=true)
-Dataset(p::AbstractPath; use_mmap=true, subset_length=_depends_on_path_type, max_subsets=typemax(Int), preload=true)
+Dataset(fm::FileManager; kw...)
+Dataset(p::AbstractPath; kw...)
 Dataset(v::AbstractVector{UInt8}; kw...)
 Dataset(io::IO; kw...)
 Dataset(str::AbstractString; kw...)
@@ -24,6 +24,35 @@ Dataset(str::AbstractString; kw...)
 - `v`: An in-memory (or memory mapped) byte buffer.
 - `io`: An `IO` object from which data can be loaded.
 - `str`: File or directory path as a string.  Converted to `AbstractPath` with `Path(str)`.
+
+### Keyword Arguments
+The following keyword arguments are applicable for the dataset as a whole:
+- `support_legacy` (`true`): Some parquet writers take bizarre liberties with the metadata, in particular
+    many JVM-based writers use a specialized `UInt96` encoding of timestamps even though this is not described
+    by the metadata.  When this option is `false` the metadata will be interpreted strictly.
+- `use_mmap` (`true`): Whether to use memory mapping for reading the file.  Only applicable for files on the
+    local file system.  In some cases enabling this can drastically increase read performance.
+- `subset_length` (`nothing`): The size (in bytes) of file subsets which are fetched from the data source.
+    If `nothing` an appropriately large value will be automatically chosen.
+- `max_subsets` (`typemax(Int)`): The maximum number of buffer subsets which can be simultaneously loaded.
+- `fetch_by_column` (`false`): If `true`, the reader will attempt to access only the data for requested columns.
+    Can be helpful in IO-limited cases when reading few columns from large files with many columns.
+- `preload` (`false`):  Whether all data should be fetched on constructing the `Dataset` regardless of the
+    above options.
+- `load_initial` (`nothing`):  Whether the `RowGroup`s should be eagerly loaded into memory.  If `nothing`, this
+    will be done only for parquets consisting of a single file.
+- `parallel_column_loading`: Whether columns should be loaded using thread-based parallelism.  If `nothing`, this
+    is true as long as Julia has multiple threads available to it.
+
+The following keyword arguments are applicable to specific columns.  These can be passed either as a single value,
+a `NamedTuple`, `AbstractDict` or `ColumnOption`.  See [`ColumnOption`](@ref) for details.
+- `allow_string_copying` (`true`): Whether strings will be copied.  If `false` a reference to the underlying data
+    buffer needs to be maintained, meaning it can't be garbage collected to free up memory.
+- `lazy_dictionary` (`true`):  Whether output columns will use a Julia categorical array representation which in
+    some cases can ellide a large number of allocations.
+- `parallel_page_loading` (`false`): Whether data pages in the column should be loaded in parallel.  This comes
+    with some additional overhead including an extra iteration over the entire page buffer, so it is of dubious
+    benefit to turn this on, but it may be helpful in cases in which there is a large number of pages.
 
 ## Usage
 ```julia
@@ -231,3 +260,13 @@ Tables.partitions(ds::Dataset) = rowgroups(ds)
 _useparallel(opt::Union{Nothing,Bool}) = isnothing(opt) ? (Base.Threads.nthreads() > 1) : opt
 
 useparallel(ds::Dataset) = _useparallel(ds.read_opts.parallel_column_loading)
+
+"""
+    readfile(filename; kw...)
+    readfile(io::IO; kw...)
+
+An alias for [`Dataset`](@ref).  All arguments are the same, so see those docs.
+
+This function is provided for consistency with the [`writefile`](@ref) function.
+"""
+readfile(a...; kw...) = Dataset(a...; kw...)

@@ -1,4 +1,11 @@
 
+"""
+    OptionSet
+
+Abstract type for storing options for reading or writing parquet data.
+
+See [`ReadOptions`](@ref) and [`WriteOptions`](@ref).
+"""
 abstract type OptionSet end
 
 Base.getindex(o::OptionSet, ϕ) = getfield(o, ϕ)
@@ -34,6 +41,49 @@ end
 
 abstract type AbstractOption{𝒯} end
 
+"""
+    ColumnOption{𝒯}
+
+A container for a column-specific read or write option with value type `𝒯`.  Contains
+sets of names and types for determining what option to apply to a column.  Column-specific
+keyword arguments passed to [`Dataset`] and [`FileWriter`] will be converted to
+`ColumnOption`s.
+
+The provide arguments must be one of the following:
+- A single value of the appropriate type, in which case this option will be applied to all columns.
+- A `NamedTuple` the keys of which are column names and the values of which are the value to be applied
+    to the corresponding column.  Columns not listed will use the default option for that keyword
+    argument.
+- An `AbstractDict` the keys of which are the column names as strings.  This works analogously to
+    `NamedTuple`.
+- An `AbstractDict` the keys of which are types and the values of which are options to be applied to all
+    columns with element types which are subtypes of the provided type.
+- A `Pair` will be treated as a dictionary with a single entry.
+
+## Constructors
+```julia
+ColumnOption(dict_value_or_namedtuple, default)
+```
+Users may wish to construct a `ColumnOption` and pass it as an argument to set their own default.
+
+## Examples
+```julia
+# enable parallel page loading for *all* columns
+Dataset(filename; parallel_page_loading=true)
+
+# enable parallel page loading for column `col1`
+Dataset(filename; parallel_page_loading=(col1=true,))
+
+# columns `col1` and `col2` will be written with 2 and 3 pages respectively, else 1 page
+writefile(filename; npages=Dict("col1"=>2, "col2"=>3))
+
+# `col1` will use snappy compression, all other columns will use zstd
+writefile(filename; compression_codec=Parquet2.ColumnOption((col1=:snappy), :zstd))
+
+# All dictionary columns will be encoded as BSON
+writefile(filename; bson_columns=Dict(AbstractDict=>true))
+```
+"""
 struct ColumnOption{𝒯} <: AbstractOption{𝒯}
     names::Dict{Set{String},𝒯}
     types::Dict{Set{Type},𝒯}
@@ -75,6 +125,7 @@ function ColumnOption(cols::AbstractVector{<:AbstractString}, default::Bool)
     ColumnOption(Dict(cols=>!default), default)
 end
 ColumnOption(cols::AbstractVector{Symbol}, default::Bool) = ColumnOption(string.(cols), default)
+ColumnOption(opt::ColumnOption, default) = opt
 
 function fromkw(::Type{𝒪}, kw, optname, default) where {𝒪<:AbstractOption}
     o = get(kw, optname, missing)
@@ -84,7 +135,6 @@ function fromkw(::Type{𝒪}, kw, optname, default) where {𝒪<:AbstractOption}
         𝒪(o, default)
     end
 end
-
 
 function evaloption(opt::ColumnOption, name::AbstractString, type=nothing)
     for (t, v) ∈ opt.types
@@ -108,6 +158,12 @@ function evaloption(opt::ColumnOption, type::Type)
 end
 
 
+"""
+    ReadOptions <: OptionSet
+
+A struct containing all options relevant for reading parquet files.  Specific
+options are documented in [`Dataset`](@ref).
+"""
 struct ReadOptions <: OptionSet
     # file options
     support_legacy::Bool
@@ -142,6 +198,12 @@ function ReadOptions(;kw...)
 end
 
 
+"""
+    WriteOptions <: OptionSet
+
+A struct containing all options relevant for writing parquet files.  Specific
+options are documented in [`FileWriter`](@ref)
+"""
 struct WriteOptions <: OptionSet
     # file options
     metadata::Dict{String,Any}
