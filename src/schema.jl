@@ -1171,6 +1171,9 @@ struct RowGroup{ℱ<:FileManager} <: ParquetTable
     name_index::NameIndex
     partition_tree::PartitionNode
     partition_columns::OrderedDict{String,Fill{String,1}}
+
+    # options
+    parallel_column_loading::Union{Nothing,Bool}
 end
 
 # this is only for columns in the first generation
@@ -1210,6 +1213,7 @@ end
 function RowGroup(fm::FileManager, r::SchemaNode, rg::Meta.RowGroup,
                   ptree::PartitionNode=PartitionNode(fm);
                   current_file::AbstractPath=Path(),
+                  parallel_column_loading::Union{Nothing,Bool}=nothing,
                  )
     idx = hasproperty(rg, :file_offset) ? rg.file_offset+1 : nothing
     coldict = Dict(c.meta_data.path_in_schema=>c for c ∈ rg.columns)
@@ -1224,6 +1228,7 @@ function RowGroup(fm::FileManager, r::SchemaNode, rg::Meta.RowGroup,
                          convertnothing(Int, thriftget(rg, :total_compressed_size, nothing)),
                          convertnothing(Int, thriftget(rg, :ordinal, nothing)),
                          nidx, ptree, pcols,
+                         parallel_column_loading,
                         )
 end
 
@@ -1264,3 +1269,4 @@ function Base.iterate(rg::RowGroup, n::Integer=1)
     rg[n]; n+1
 end
 
+useparallel(rg::RowGroup) = _useparallel(rg.parallel_column_loading)

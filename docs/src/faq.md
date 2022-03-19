@@ -22,9 +22,6 @@ parquet columns are not knowable *a priori*.  A consequence of this is that read
 from parquet will always be significantly less efficient than loading the same values from arrow,
 but the parquet itself will be smaller, particularly if there is a large number of nulls.
 
-Parquet has a slight advantage over arrow in that the data schema is substantially simpler in most
-cases.
-
 Of course, the most likely reason you will have to use parquet as opposed to arrow is because you
 have been provided a parquet and simply have no say in the matter.  Parquet is arguably the most
 ubiquitous binary format in "big data" applications and is often output by unpleasant but commonly
@@ -62,6 +59,10 @@ when reading include:
     implemented for strings.  Non-string columns with very many pages may benefit from turning this
     on (many pages are more likely if there are a huge number of values per row group, certain
     parquet writers are also extremely page-happy).
+- `parallel_column_loading`: This is enabled by default (if you are running Julia with multiple
+    threads) and in some cases should drastically speed up reading.  There shouldn't be any
+    situations where disabling it should make reading faster, but if you are IO limited it being
+    enabled won't help you either.
 
 Please note that the parquet format has significant unavoidable overhead particularly in the
 presence of dictionary-encoded columns and strings.  It will *never* be as fast as formats which are
@@ -69,4 +70,4 @@ optimized for performance such as arrow or HDF5, and we strongly encourage you t
 if computational performance is a major issue.
 
 Of course, if you are experiencing performance difficulties which you believe are due to this
-package [open an issue](https://gitlab.com/ExpandingMan/Parquet2.jl/-/issues).
+package, please [open an issue](https://gitlab.com/ExpandingMan/Parquet2.jl/-/issues).

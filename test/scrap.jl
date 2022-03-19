@@ -65,15 +65,13 @@ function find_data_start(v::AbstractVector, 𝒻=Parquet2.getdecompressor(:zstd)
     end
 end
 
+function parallel_load(ds::Dataset)
+    names(ds) |> Map(n -> Symbol(n)=>load(ds, n)) |> tcollect |> NamedTuple |> DataFrame
+end
 
 scrap() = quote
-    v = testbuffer(metadata=Dict("a"=>"what up"),
-                   column_metadata=Dict("bools"=>Dict("b"=>"1")),
-                  )
+    #tbl = random_test_table(10^6)
 
-    ds = Dataset(v)
-    c = ds[1]["bools"]
-
-    df = DataFrame(ds)
+    ds = Dataset("test1.parq")
 end
 

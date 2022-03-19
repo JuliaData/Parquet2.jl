@@ -6,7 +6,7 @@ CurrentModule = Parquet2
 
 This package implements the [parquet tabular data storage
 format](https://github.com/apache/parquet-format) in pure Julia.  A particular emphasis is placed on
-lazy loading, schema introspection and the flexibility to load data from a variety of sources such
+selective loading, schema introspection and the flexibility to load data from a variety of sources such
 as S3 or min.io.  The package is based on a lazy data loading and caching system that allows users
 to load only the needed subsets of data rather than entire files.  This is particularly important
 for the parquet format since it is often used to store "large" quantities of data (i.e. much larger
@@ -29,15 +29,16 @@ Dataset (← Tables.jl table)
     `RowGroup`.
 - [`RowGroup`](@ref): a Tables.jl table and an indexable (by string name or integer) set of
     `Column`.
-- [`Column`](@ref): an abstraction for getting `AbstractVector` objects which lazily construct data
-    where possible.
+- [`Column`](@ref): an abstraction for getting `AbstractVector` objects, which contain the
+    deserialized contents of the parquet column.
 
-Parquet files are divided into ``n > 0`` `RowGroup`s each of which represents a contiguous
+Parquet files are divided into ``n \ge 0`` `RowGroup`s each of which represents a contiguous
 subset of rows in the full table.  `RowGroup`s typically correspond to files.  Parquet2.jl
 treats the `RowGroup`s as full tables in-and-of themselves and they can be loaded just like the full
 dataset.
 
-## Loading a Dataset
+## Initialing a Dataset
+The first step in reading parquet data is creating a `Dataset` object which contains only metadata.
 ```julia
 using FilePathsBase
 using Parquet2: Dataset
@@ -101,8 +102,8 @@ rg = ds[1]  # first row group
 	11. "dictionary_missing": Union{Missing, Int64}
 ```
 
-Note that each `RowGroup` matches the schema of the `Dataset`.  They may not have the same number of
-rows.
+Note that each `RowGroup` matches the schema of the `Dataset`.  The `RowGroup`s belonging to a
+dataset need not have the same number of rows.
 
 
 ## Accessing Data
@@ -125,6 +126,9 @@ c = Parquet2.load(ds, "col1")  # equivalent to the above
 
 
 df = DataFrame(ds)  # load the entire table as a DataFrame
+
+# columns are loaded in parallel by default, but this can be disabled
+ds = Dataset("/path/to/file"; parallel_column_loading=false)
 
 df1 = DataFrame(ds[1])  # load the first RowGroup as a DataFrame
 
@@ -158,7 +162,11 @@ using TableOperations; const TO = TableOperations
 
 ds = Parquet2.Dataset("/path/to/file")
 
+# load *only* columns 1 and 2, others are skipped entirely
 df = ds |> TO.select(:col1, :col2) |> DataFrame
+
+# TableOperations is a dependency of Parquet2, so you can also do
+df = ds |> Parquet2.select(:col3, :col4) |> DataFrame
 ```
 
 ## Writing Data
@@ -201,5 +209,5 @@ pair for a single column.
 
 ## Extensions
 The following packages are available for loading data from alternative (i.e. not the local
-file-syste) sources:
+file-system) sources:
 - [ParquetS3.jl](https://gitlab.com/ExpandingMan/ParquetS3.jl)

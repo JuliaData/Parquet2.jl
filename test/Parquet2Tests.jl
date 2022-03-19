@@ -12,7 +12,7 @@ const ≐ = isequal
 include("gentables.jl")
 
 
-testload(file::Symbol) = Dataset(testfilename(file))
+testload(file::Symbol; kw...) = Dataset(testfilename(file); kw...)
 
 
 # this is deliberately broken into multiple tests to be more manageable
@@ -41,14 +41,15 @@ end
             table_compare(tbl, testload(:std_fastparquet))
         end
         @testset "pyarrow" begin
-            table_compare(tbl, testload(:std_pyarrow))
+            # disabling parallel loading here is just to make sure we cover sequential case
+            table_compare(tbl, testload(:std_pyarrow; parallel_column_loading=false))
         end
     end
 
     @testset "rand" begin
         tbl = random_test_table()
         @testset "fastparquet" begin
-            table_compare(tbl, testload(:rand_fastparquet))
+            table_compare(tbl, testload(:rand_fastparquet; parallel_column_loading=false))
         end
         @testset "pyarrow" begin
             table_compare(tbl, testload(:rand_pyarrow))
@@ -119,6 +120,14 @@ end
             ds = Dataset(testfilename(:rand_fastparquet), subset_length=512, fetch_by_column=true)
             table_compare(tbl, ds)
         end
+    end
+
+    @testset "select" begin
+        tbl = random_test_table()
+        nt = testload(:rand_pyarrow) |> Parquet2.select(:floats, :ints) |> Tables.columntable
+        @test keys(nt) == (:floats, :ints)
+        @test nt.floats ≐ tbl.floats
+        @test nt.ints ≐ tbl.ints
     end
 end
 

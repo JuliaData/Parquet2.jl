@@ -20,6 +20,14 @@ function Tables.columnnames(t::ParquetTable)
     ntuple(i -> Symbol(cols[i]), length(cols))
 end
 
+"""
+    useparallel(t::ParquetTabe)
+
+Whether to load the columns of the parquet table `t` in parallel, else sequentially.  This option is set on reading
+metadata, i.e. by the `parallel_column_loading` argument to `DataSet`.  The option is propagated to all `RowGroup`s
+belonging to the `Dataset`.
+"""
+useparallel(::ParquetTable) = false  # all should implement this
 
 NameIndex(t::ParquetTable) = t.name_index
 
@@ -73,5 +81,14 @@ Tables.columnaccess(::Type{<:ParquetTable}) = true
 
 Tables.schema(t::ParquetTable) = Tables.Schema(names(t), juliatypes(t))
 
-Tables.columns(t::ParquetTable) = t
+# we overload this to decide whether we need to use parallel
+function Tables.columns(t::ParquetTable)
+    clct = useparallel(t) ? tcollect : collect
+    names(t) |> Map(Symbol) |> Map(n -> n=>Tables.getcolumn(t, n)) |> clct |> NamedTuple
+end
 
+# overload methods of Select so we know whether to load in parallel
+function Tables.columns(s::Select{<:ParquetTable})
+    clct = useparallel(s.source) ? tcollect : collect
+    names(s) |> Map(Symbol) |> Map(n -> n=>Tables.getcolumn(s.source, n)) |> clct |> NamedTuple
+end

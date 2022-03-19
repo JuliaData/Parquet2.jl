@@ -63,7 +63,9 @@ function Dataset(fm::FileManager, opts::ReadOptions)
     r = SchemaNode(m.schema; support_legacy=opts.support_legacy)
     ptree = PartitionNode(fm)
     if _should_load_initial(fm)
-        rgs = m.row_groups |> Map(rg -> RowGroup(fm, r, rg, ptree)) |> collect
+        rgs = m.row_groups |> Map() do rg
+            RowGroup(fm, r, rg, ptree; parallel_column_loading=opts.parallel_column_loading)
+        end |> collect
         ridx = Dict{AbstractPath,Set{Int}}(fm.main_path=>Set(1:length(rgs)))
     else
         rgs = Vector{RowGroup}()
@@ -225,3 +227,7 @@ function load(ds::Dataset, n::Union{Integer,AbstractString})
 end
 
 Tables.partitions(ds::Dataset) = rowgroups(ds)
+
+_useparallel(opt::Union{Nothing,Bool}) = isnothing(opt) ? (Base.Threads.nthreads() > 1) : opt
+
+useparallel(ds::Dataset) = _useparallel(ds.read_opts.parallel_column_loading)
