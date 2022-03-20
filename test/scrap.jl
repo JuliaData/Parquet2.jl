@@ -70,8 +70,10 @@ function parallel_load(ds::Dataset)
 end
 
 scrap() = quote
-    #tbl = random_test_table(10^6)
+    tbl = standard_test_table(5)
 
-    ds = Dataset("test1.parq")
+    v = writefile(Vector{UInt8}, tbl; compute_statistics=[:ints])
+
+    ds = Dataset(v)
 end
 

@@ -40,21 +40,26 @@ for PT ∈ (:ParqDateTime, :ParqDate, :ParqTime)
 end
 
 """
-    VectorWithStatistics{𝒯,𝒱<:AbstractVector{𝒯}} <: AbstractVector{𝒯}
+    VectorWithStatistics{𝒯,𝒮,𝒱<:AbstractVector{𝒯}} <: AbstractVector{𝒯}
 
 A wrapper for an `AbstractVector` object which can store the following statistics:
-- minimum value, accessible with `minimum`
-- maximum value, accessible with `maximum`
+- minimum value, accessible with `minimum(v)`
+- maximum value, accessible with `maximum(v)`
 - number of missings, accessible with `count(ismissing, v)`
+- number of distinct elements, accessible with `ndistinct(v)`.
 
 Methods are provided so that the stored values are returned rather than re-computing the values when
-these functions are called.
+these functions are called.  Note that a method is also provided for `count(!ismissing, v)` so this should
+also be efficient.
 """
-struct VectorWithStatistics{𝒯,𝒱<:AbstractVector{𝒯}} <: AbstractVector{𝒯}
-    statistics::ColumnStatistics  # for now this is not fully typed in case of nulls
+struct VectorWithStatistics{𝒯,𝒮,𝒱<:AbstractVector{𝒯}} <: AbstractVector{𝒯}
+    statistics::ColumnStatistics{𝒮}  # carry extra parameter in case of missings
     data::𝒱
 
-    VectorWithStatistics(stats::ColumnStatistics, v::AbstractVector) = new{eltype(v),typeof(v)}(stats, v)
+    function VectorWithStatistics(stats::ColumnStatistics, v::AbstractVector)
+        et = eltype(v)
+        new{et,nonmissingtype(et),typeof(v)}(stats, v)
+    end
 end
 
 Base.size(v::VectorWithStatistics) = size(v.data)
@@ -63,8 +68,17 @@ Base.getindex(v::VectorWithStatistics, i::Int) = v.data[i]::eltype(v)
 
 Base.IndexStyle(::Type{<:VectorWithStatistics}) = IndexLinear()
 
-Base.minimum(v::VectorWithStatistics) = v.statistics.min ≡ nothing ? minimum(v) : v.statistics.min
-Base.maximum(v::VectorWithStatistics) = v.statistics.max ≡ nothing ? maximum(v) : v.statistics.max
+Base.minimum(v::VectorWithStatistics) = v.statistics.min ≡ nothing ? minimum(v.data) : v.statistics.min
+Base.maximum(v::VectorWithStatistics) = v.statistics.max ≡ nothing ? maximum(v.data) : v.statistics.max
+
+"""
+    ndistinct(v::AbstractVector)
+
+Get the number of distinct elements in `v`.  If `v` is a `VectorWithStatistics`, as returned from parquet columns
+when metadata is available, computation will be elided and the stored value will be used instead.
+"""
+ndistinct(v::VectorWithStatistics) = v.statistics.n_distinct ≡ nothing ? length(unique(v)) : v.statistics.n_distinct
+ndistinct(v::AbstractVector) = length(unique(v))
 
 function Base.count(::typeof(ismissing), v::VectorWithStatistics)
     v.statistics.n_null ≡ nothing ? count(ismissing, v) : v.statistics.n_null
@@ -548,7 +562,7 @@ Column name can be either a string column name or an integer column number.
 function load(c::Column)
     co = columnload(c)
     o = values(co)
-    has_any_statistics(c.statistics) && (o = VectorWithStatistics(c.statistics, o))
+    c.use_statistics && has_any_statistics(c.statistics) && (o = VectorWithStatistics(c.statistics, o))
     o
 end
 load(rg::RowGroup, n::Union{Integer,AbstractString}) = load(rg[n])

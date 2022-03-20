@@ -542,17 +542,23 @@ Base.maximum(s::ColumnStatistics) = s.max
 
 has_any_statistics(cs::ColumnStatistics) = !all(isnothing, (cs.min, cs.max, cs.n_null, cs.n_distinct))
 
-function ColumnStatistics(t::ParquetType, c::Meta.Column)
-    𝒯 = juliatype(t)
-    st = thriftget(c, :statistics, nothing)
-    isnothing(st) && return ColumnStatistics{𝒯}(nothing, nothing, nothing, nothing)
-    mn = thriftget(c, :min_value, nothing)
-    isnothing(mn) && (mn = thriftget(c, :min, nothing))
-    isnothing(mn) || (mn = reinterpret(𝒯, mn)[1])
-    mx = thriftget(c, :max_value, nothing)
-    isnothing(mx) && (mx = thriftget(c, :max, nothing))
-    isnothing(mx) || (mx = reinterpret(𝒯, mx)[1])
-    ColumnStatistics{𝒯}(mn, mx, thriftget(c, :null_count, nothing), thriftget(c, :distinct_count, nothing))
+function _thrift_unpack_value(t::ParquetType, ::Type{𝒯}, v::AbstractVector{UInt8}) where {𝒯}
+    convertvalue(t, reinterpret(𝒯, v)[1])
+end
+_thrift_unpack_value(t::ParqString, ::Type, s::AbstractVector{UInt8}) = convertvalue(t, s)
+
+function ColumnStatistics(t::ParquetType, ::Type{𝒯}, c::Meta.Column) where {𝒯}
+    st = thriftget(c.meta_data, :statistics, nothing)
+    if isnothing(st) || 𝒯 <: StaticArray  # static arrays are too rare and annoying an edge case
+        return ColumnStatistics{juliatype(t)}(nothing, nothing, nothing, nothing)
+    end
+    mn = thriftget(st, :min_value, nothing)
+    isnothing(mn) && (mn = thriftget(st, :min, nothing))
+    isnothing(mn) || (mn = _thrift_unpack_value(t, 𝒯, mn))
+    mx = thriftget(st, :max_value, nothing)
+    isnothing(mx) && (mx = thriftget(st, :max, nothing))
+    isnothing(mx) || (mx = _thrift_unpack_value(t, 𝒯, mx))
+    ColumnStatistics{juliatype(t)}(mn, mx, thriftget(st, :null_count, nothing), thriftget(st, :distinct_count, nothing))
 end
 ColumnStatistics(t::ParquetType, ::Nothing) = ColumnStatistics{juliatype(t)}(nothing, nothing, nothing, nothing)
 
@@ -755,6 +761,7 @@ struct Column{𝒯<:ParquetType,𝒮<:Union{ParquetBitsType,ParqTree},ℱ<:Fetch
     allow_string_copying::Bool
     lazy_dictionary::Bool
     parallel_page_loading::Bool
+    use_statistics::Bool
 end
 
 AbstractTrees.children(col::Column) = values(col.children)
@@ -930,7 +937,7 @@ function Column(v::CacheVector, r::SchemaNode, coldict::AbstractDict, p::Abstrac
     t = n.type
     s = isnothing(mdat) ? ParqTree() : parqbasetype(mdat)
     chldrn = columnchildren(v, r, n, coldict, p, schp, nvals)
-    stats = ColumnStatistics(t, mc)
+    stats = ColumnStatistics(t, juliatype(s), mc)
     nvals = isnothing(mc) ? nvals : mc.meta_data.num_values
     Column{typeof(t),typeof(s),fetchertype(v)}(t, p, schp,
                                                r, n, nvals, mdat,
@@ -938,6 +945,7 @@ function Column(v::CacheVector, r::SchemaNode, coldict::AbstractDict, p::Abstrac
                                                evaloption(read_opts.allow_string_copying, name(n), juliamissingtype(n)),
                                                evaloption(read_opts.lazy_dictionary, name(n), juliamissingtype(n)),
                                                evaloption(read_opts.parallel_page_loading, name(n), juliamissingtype(n)),
+                                               evaloption(read_opts.use_statistics, name(n), juliamissingtype(n)),
                                               )
 end
 

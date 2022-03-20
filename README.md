@@ -25,9 +25,9 @@ sch = Tables.schema(ds)  # view table schema
 
 t = Tables.columntable(ds)  # load as a NamedTuple of columns
 
-df = DataFrame(ds)  # load entire dataset as a DataFrame
+df = DataFrame(ds; copycols=false)  # load entire dataset as a DataFrame
 
-df1 = DataFrame(ds[1])  # load first RowGroup as a DataFrame
+df1 = DataFrame(ds[1]; copycols=false)  # load first RowGroup as a DataFrame
 
 
 # load *only* columns (col1, col2) as a DataFrame

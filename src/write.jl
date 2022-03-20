@@ -235,9 +235,16 @@ function Meta.FileMetaData(types::AbstractDict, nulls::AbstractSet, nrows::Integ
     Meta.FileMetaData(thrift_schema(types, nulls), rgs, nrows; metadata)
 end
 
+_thrift_binary_form(a::Real) = reinterpret(UInt8, [a])
+_thrift_binary_form(s::AbstractString) = codeunits(s)
+
 function Meta.Statistics(v::AbstractVector; n_nulls::Integer=count(ismissing, v))
-    #NOTE: min_value and max_value are not yet implemented
-    Meta.Statistics(;null_count=n_nulls, distinct_count=length(unique(v)))
+    a = minimum(v)
+    b = maximum(v)
+    o = Meta.Statistics(;null_count=n_nulls, distinct_count=length(unique(v)))
+    ismissing(a) || (o.min_value = _thrift_binary_form(a))
+    ismissing(b) || (o.max_value = _thrift_binary_form(b))
+    o
 end
 
 function Meta.DataPageHeaderV2(v::AbstractVector, enc::Symbol;
@@ -345,7 +352,7 @@ end
 function Meta.DataPageHeader(pw::PageWriter)
     # these are probably always broken for dicts...
     stats = if pw.compute_statistics
-        n_nulls = sum(1 - m for m ∈ pw.null_mask)
+        n_nulls = isempty(pw.null_mask) ? 0 : sum(1 - m for m ∈ pw.null_mask)
         Meta.Statistics(pw.data; n_nulls)
     else
         nothing
@@ -566,6 +573,7 @@ function Base.write(io::IO, cw::ColumnWriter)
     isempty(cw.metadata) || (md.key_value_metadata = pack_thrift_metadata(cw.metadata))
     o = Meta.Column(;file_offset=p₀, meta_data=md)
     isempty(cw.file_path) || (o.file_path = cw.file_path)
+    cw.compute_statistics && (md.statistics = Meta.Statistics(cw.data))
     cw.thrift_metadata = o
     cw.nwritten
 end

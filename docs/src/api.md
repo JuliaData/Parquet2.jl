@@ -11,13 +11,16 @@ CurrentModule = Parquet2
 ```@docs
 Dataset
 readfile
+
+FileWriter
+writefile
+
 ColumnOption
 RowGroup
 Column
 load
 metadata
-FileWriter
-writefile
+ndistinct
 writeiterable!
 ```
 

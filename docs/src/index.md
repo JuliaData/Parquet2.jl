@@ -125,7 +125,10 @@ c = Tables.getcolumn(ds, :col1)  # load *only* col1; others are not touched
 c = Parquet2.load(ds, "col1")  # equivalent to the above
 
 
-df = DataFrame(ds)  # load the entire table as a DataFrame
+df = DataFrame(ds; copycols=false)  # load the entire table as a DataFrame
+
+# it is suggested to do `copycols=false` unless you intend to write to the DataFrame
+df = DataFrame(ds)
 
 # columns are loaded in parallel by default, but this can be disabled
 ds = Dataset("/path/to/file"; parallel_column_loading=false)

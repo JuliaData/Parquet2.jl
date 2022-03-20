@@ -179,6 +179,7 @@ struct ReadOptions <: OptionSet
     allow_string_copying::ColumnOption{Bool}
     lazy_dictionary::ColumnOption{Bool}
     parallel_page_loading::ColumnOption{Bool}
+    use_statistics::ColumnOption{Bool}
 end
 
 function ReadOptions(;kw...)
@@ -194,6 +195,7 @@ function ReadOptions(;kw...)
                 fromkw(ColumnOption, kw, :allow_string_copying, true),
                 fromkw(ColumnOption, kw, :lazy_dictionary, true),
                 fromkw(ColumnOption, kw, :parallel_page_loading, false),
+                fromkw(ColumnOption, kw, :use_statistics, true),
                )
 end
 

@@ -5,7 +5,7 @@ using Parquet2
 using ReTest, Random, Dates, DecFP, UUIDs
 using Tables
 
-using Parquet2: Dataset, writefile
+using Parquet2: Dataset, writefile, VectorWithStatistics
 
 const ≐ = isequal
 
@@ -208,6 +208,22 @@ end
         @test Parquet2.metadata(ds[1]["ints"]) == col_metadata_1
         @test Parquet2.metadata(ds[1]["floats"]) == col_metadata_2
     end
+
+    #TODO: this still fucked up for some reason
+    #@testset "statistics" begin
+    #    tbl = standard_test_table(5)
+    #    statscols = ["floats", "ints_missing", "strings", "timestamps_missing"]
+    #    v = writefile(Vector{UInt8}, tbl; compute_statistics=statscols)
+    #    o = Tables.columntable(Dataset(v; use_statistics=Dict("floats"=>false)))
+    #    @test !(o.floats isa VectorWithStatistics)
+    #    popfirst!(statscols)
+    #    @test all(v -> v isa VectorWithStatistics, [getproperty(o, Symbol(n)) for n ∈ statscols])
+    #    @test minimum(o.ints_missing) == 1
+    #    @test maximum(o.ints_missing) == 5
+    #    @test count(ismissing, o.ints_missing) == 1
+    #    @test count(!ismissing, o.ints_missing) == 4
+    #    @test Parquet2.ndistinct(o.strings) == length(unique(o.strings.data))
+    #end
 end
 
 
