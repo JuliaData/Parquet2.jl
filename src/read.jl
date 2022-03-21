@@ -51,6 +51,8 @@ A wrapper for an `AbstractVector` object which can store the following statistic
 Methods are provided so that the stored values are returned rather than re-computing the values when
 these functions are called.  Note that a method is also provided for `count(!ismissing, v)` so this should
 also be efficient.
+
+The `use_statistics` option for [`Dataset`](@ref) controls whether columns are loaded with statistics.
 """
 struct VectorWithStatistics{𝒯,𝒮,𝒱<:AbstractVector{𝒯}} <: AbstractVector{𝒯}
     statistics::ColumnStatistics{𝒮}  # carry extra parameter in case of missings

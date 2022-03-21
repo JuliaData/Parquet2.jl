@@ -210,6 +210,39 @@ pair for a single column.
 `writefile` uses the Tables.jl `Tables.partitions` function to decide how to group rows into
 `RowGroup`s.  Each partition is written as a single row group.
 
+## Column Statistics
+The parquet format includes the ability to store computed statistics values in metadata so that they
+can be retrieved without the need to re-compute them.  Statistics which can be stored are
+- Minimum value.
+- Maximum value.
+- Number of missing values.
+- Number of distinct values.
+
+This package provides the option to compute these values when data is serialized, as well as the
+option to wrap the output `AbstractVector`s in a `struct` which will allow these to be retrieved
+rather than being re-computed with methods from `Base`.
+
+```julia
+tbl = (A=1:5, B=6:10, C=1.0:5.0)
+
+# compute statistics when writing only for columns A and C
+v = writefile(Vector{UInt8}, tbl; compute_statistics=["A", "C"])
+
+# only wrap column A
+# (note that if `copycols=true` the wrapper will get destroyed)
+df = DataFrame(Dataset(v; use_statistics=["A"]); copycols=false)
+
+minimum(df.A)  # this is simply retrieved rather than being re-computed
+minimum(df.B)  # this was not stored and had to be re-computed
+maximum(df.C)  # this was computed, but we didn't include it so it's computed again here
+
+stats = Parquet2.ColumnStatistics(df.C)  # we can still access that stats though
+minimum(stats)
+maximum(stats)
+count(ismissing, stats)
+Parquet2.ndistinct(stats)
+```
+
 ## Extensions
 The following packages are available for loading data from alternative (i.e. not the local
 file-system) sources:

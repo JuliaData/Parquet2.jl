@@ -53,6 +53,10 @@ a `NamedTuple`, `AbstractDict` or `ColumnOption`.  See [`ColumnOption`](@ref) fo
 - `parallel_page_loading` (`false`): Whether data pages in the column should be loaded in parallel.  This comes
     with some additional overhead including an extra iteration over the entire page buffer, so it is of dubious
     benefit to turn this on, but it may be helpful in cases in which there is a large number of pages.
+- `use_statistics` (`false`): Whether statistics included in the metadata will be used in the loaded column
+    `AbstractVector`s so that statistics can be efficiently retrieved rather than being re-computed.
+    Note that if this is `true` this will only be done for columns for which statistics are available.
+    Otherwise, statistics can be retrieved with `ColumnStatistics(col)`.
 
 ## Usage
 ```julia
@@ -83,12 +87,12 @@ struct Dataset{ℱ<:FileManager} <: ParquetTable
     partition_tree::PartitionNode
     partition_column_names::OrderedSet{String}
     metadata::Dict{String,Any}
-    read_opts::ReadOptions
 end
 
-function Dataset(fm::FileManager, opts::ReadOptions)
+function Dataset(fm::FileManager)
     v = get(fm)
     m = readmeta(v; check=true)
+    opts = ReadOptions(fm)
     r = SchemaNode(m.schema; support_legacy=opts.support_legacy)
     ptree = PartitionNode(fm)
     if _should_load_initial(fm)
@@ -102,16 +106,17 @@ function Dataset(fm::FileManager, opts::ReadOptions)
     end
     pnames = OrderedSet(columnnames(ptree))
     nidx = (pnames, children(r) |> Map(name)) |> Cat() |> collect |> NameIndex
-    Dataset{typeof(fm)}(fm, m, r, rgs, ridx, nidx, ptree, pnames, unpack_thrift_metadata(m), opts)
+    Dataset{typeof(fm)}(fm, m, r, rgs, ridx, nidx, ptree, pnames, unpack_thrift_metadata(m))
 end
-Dataset(fm::FileManager; kw...) = Dataset(fm, ReadOptions(;kw...))
 function Dataset(p::AbstractPath; kw...)
     opts = filterkw(ReadOptions, kw)
-    Dataset(FileManager(p, opts), opts)
+    Dataset(FileManager(p, opts))
 end
+Dataset(io::IO; kw...) = Dataset(FileManager(read(io); kw...))
+Dataset(v::AbstractVector{UInt8}; kw...)  = Dataset(FileManager(v; kw...))
 Dataset(p::AbstractString; kw...) = Dataset(AbstractPath(p); kw...)
-Dataset(io::IO; kw...) = Dataset(FileManager(read(io)); kw...)
-Dataset(v::AbstractVector{UInt8}; kw...) = Dataset(FileManager(v); kw...)
+
+ReadOptions(ds::Dataset) = ReadOptions(ds.file_manager)
 
 FileManager(ds::Dataset) = ds.file_manager
 
@@ -259,7 +264,7 @@ Tables.partitions(ds::Dataset) = rowgroups(ds)
 
 _useparallel(opt::Union{Nothing,Bool}) = isnothing(opt) ? (Base.Threads.nthreads() > 1) : opt
 
-useparallel(ds::Dataset) = _useparallel(ds.read_opts.parallel_column_loading)
+useparallel(ds::Dataset) = _useparallel(ReadOptions(ds).parallel_column_loading)
 
 """
     readfile(filename; kw...)

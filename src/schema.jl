@@ -528,7 +528,15 @@ maxdeflevel(v::AbstractVector) = 0
 """
     ColumnStatistics
 
-A data structure for storing the statistics for a parquet column.
+A data structure for storing the statistics for a parquet column.  The following functions are available
+for accessing statistics.  In all cases, will return `nothing` if the statistic was not included in the
+parquet metadata.
+- `minimum(stats)`: The minimum value.
+- `maximum(stats)`: The maximum value.
+- `count(ismissing, stats)`: The number of missing values.
+- `ndistinct(stats)`: The number of distinct values.
+
+Can be obtained from a `Column` object with `ColumnStatistics(col)`.
 """
 struct ColumnStatistics{𝒯}
     min::Union{𝒯,Nothing}
@@ -539,6 +547,10 @@ end
 
 Base.minimum(s::ColumnStatistics) = s.min
 Base.maximum(s::ColumnStatistics) = s.max
+
+Base.count(::typeof(ismissing), s::ColumnStatistics) = s.n_null
+
+ndistinct(s::ColumnStatistics) = s.n_distinct
 
 has_any_statistics(cs::ColumnStatistics) = !all(isnothing, (cs.min, cs.max, cs.n_null, cs.n_distinct))
 
@@ -948,6 +960,8 @@ function Column(v::CacheVector, r::SchemaNode, coldict::AbstractDict, p::Abstrac
                                                evaloption(read_opts.use_statistics, name(n), juliamissingtype(n)),
                                               )
 end
+
+ColumnStatistics(c::Column) = c.statistics
 
 Base.get!(col::Column) = get!(col.data.data, startindex(col):endindex(col))
 

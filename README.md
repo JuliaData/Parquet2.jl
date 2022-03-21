@@ -9,11 +9,10 @@ A pure Julia implementation of the [apache parquet
 format](https://github.com/apache/parquet-format).
 
 ## Installation
-This package is undergoing validation (help wanted!) and is not yet registered.
 ```julia
-using Pkg; Pkg.add("https://gitlab.com/ExpandingMan/Parquet2.jl")
+using Pkg; Pkg.add("Parquet2")
 ```
-or, in the REPL `]add https://gitlab.com/ExpandingMan/Parquet2.jl`.
+or, in the REPL `]add Parquet2`
 
 ## Basic Usage
 ```julia

@@ -31,6 +31,7 @@ PartitionNode
 Page
 ColumnStatistics
 VectorWithStatistics
+ndistinct
 
 PageHeader
 DataPageHeader

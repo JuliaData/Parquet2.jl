@@ -235,37 +235,31 @@ function Meta.FileMetaData(types::AbstractDict, nulls::AbstractSet, nrows::Integ
     Meta.FileMetaData(thrift_schema(types, nulls), rgs, nrows; metadata)
 end
 
-_thrift_binary_form(a::Real) = reinterpret(UInt8, [a])
-_thrift_binary_form(s::AbstractString) = codeunits(s)
+_thrift_pack_value(t::ParquetType, s::ParquetBitsType, x) = reinterpret(UInt8, [encodevalue(t, s, x)])
+_thrift_pack_value(t::ParquetType, s::ParqByteArray, x) = encodevalue(t, s, x)
 
-function Meta.Statistics(v::AbstractVector; n_nulls::Integer=count(ismissing, v))
-    a = minimum(v)
-    b = maximum(v)
+function Meta.Statistics(t::ParquetType, s::ParquetBitsType, v::AbstractVector; n_nulls::Integer=count(ismissing, v))
+    a, b = extrema(v)
     o = Meta.Statistics(;null_count=n_nulls, distinct_count=length(unique(v)))
-    ismissing(a) || (o.min_value = _thrift_binary_form(a))
-    ismissing(b) || (o.max_value = _thrift_binary_form(b))
+    ismissing(a) || (o.min_value = _thrift_pack_value(t, s, a))
+    ismissing(b) || (o.max_value = _thrift_pack_value(t, s, b))
     o
 end
 
 function Meta.DataPageHeaderV2(v::AbstractVector, enc::Symbol;
-                               compute_statistics::Bool=false,
                                is_compressed::Bool=false,
                                nbytes_def_levels::Integer=0,
                                nbytes_rep_levels::Integer=0,
                               )
     n_nulls = count(ismissing, v)
-    o = Meta.DataPageHeaderV2(;num_values=length(v),
-                              num_nulls=n_nulls,
-                              num_rows=length(v),  # is this right??
-                              encoding=thriftenumcode(Meta.Encoding, enc),
-                              definition_levels_byte_length=nbytes_def_levels,
-                              repetition_levels_byte_length=nbytes_rep_levels,
-                              is_compressed,
-                             )
-    if compute_statistics
-        o.statistics = Meta.Statistics(v; n_nulls)
-    end
-    o
+    Meta.DataPageHeaderV2(;num_values=length(v),
+                          num_nulls=n_nulls,
+                          num_rows=length(v),  # is this right??
+                          encoding=thriftenumcode(Meta.Encoding, enc),
+                          definition_levels_byte_length=nbytes_def_levels,
+                          repetition_levels_byte_length=nbytes_rep_levels,
+                          is_compressed,
+                         )
 end
 
 function Meta.DataPageHeader(n::Integer, enc::Symbol;
@@ -287,11 +281,11 @@ function Meta.DictionaryPageHeader(n::Integer, enc::Symbol; is_sorted::Bool=fals
     Meta.DictionaryPageHeader(;num_values=n, encoding=thriftenumcode(Meta.Encoding, enc), is_sorted)
 end
 #====================================================================================================
-    \end{metadata}
+\end{metadata}
 ====================================================================================================#
 
 #====================================================================================================
-    \begin{PageWriter}
+\begin{PageWriter}
 ====================================================================================================#
 mutable struct PageWriter{𝒯<:ParquetType,𝒮<:ParquetBitsType,𝒱<:AbstractVector,𝒞}
     type::𝒯
@@ -303,7 +297,6 @@ mutable struct PageWriter{𝒯<:ParquetType,𝒮<:ParquetBitsType,𝒱<:Abstract
     is_dict_pool::Bool
     has_null::Bool
     null_mask::Vector{Bool}
-    compute_statistics::Bool
     nbytes_rep_levels::Int
     nbytes_def_levels::Int
     nbytes_compressed::Int
@@ -315,7 +308,6 @@ function PageWriter(t::ParquetType, s::ParquetBitsType, v::AbstractVector, enc::
                     nullmask::Union{Nothing,AbstractVector{Bool}}=nothing;
                     compress=identity,
                     is_dict_pool::Bool=false,
-                    compute_statistics::Bool=false,
                    )
     if isnothing(nullmask)
         has_null = eltype(v) >: Missing
@@ -325,7 +317,6 @@ function PageWriter(t::ParquetType, s::ParquetBitsType, v::AbstractVector, enc::
     end
     o = PageWriter{typeof(t),typeof(s),typeof(v),typeof(compress)}(t, s, v, IOBuffer(), compress, enc,
                                                                    is_dict_pool, has_null, nullmask,
-                                                                   compute_statistics,
                                                                    -1, -1, -1, -1, false)
     writebits!(o)
     o
@@ -339,7 +330,6 @@ nvalues(pw::PageWriter) = length(pw.has_null ? pw.null_mask : pw.data)
 
 function Meta.DataPageHeaderV2(pw::PageWriter)
     Meta.DataPageHeaderV2(pw.data, encoding(pw);
-                          compute_statistics=pw.compute_statistics,
                           is_compressed=(pw.compress ≠ identity),
                           nbytes_def_levels=pw.nbytes_def_levels,
                           nbytes_rep_levels=pw.nbytes_rep_levels,
@@ -350,16 +340,7 @@ end
 #(assuming I'm reading the spec right).  I can't manage to validate it right now, I don't think
 #fastparquet is actually testing it
 function Meta.DataPageHeader(pw::PageWriter)
-    # these are probably always broken for dicts...
-    stats = if pw.compute_statistics
-        n_nulls = isempty(pw.null_mask) ? 0 : sum(1 - m for m ∈ pw.null_mask)
-        Meta.Statistics(pw.data; n_nulls)
-    else
-        nothing
-    end
-    Meta.DataPageHeader(nvalues(pw), encoding(pw);
-                        statistics=stats, is_compressed=(pw.compress ≠ identity)
-                       )
+    Meta.DataPageHeader(nvalues(pw), encoding(pw); is_compressed=(pw.compress ≠ identity))
 end
 
 Meta.DictionaryPageHeader(pw::PageWriter) = Meta.DictionaryPageHeader(nvalues(pw), pw.encoding)
@@ -573,7 +554,7 @@ function Base.write(io::IO, cw::ColumnWriter)
     isempty(cw.metadata) || (md.key_value_metadata = pack_thrift_metadata(cw.metadata))
     o = Meta.Column(;file_offset=p₀, meta_data=md)
     isempty(cw.file_path) || (o.file_path = cw.file_path)
-    cw.compute_statistics && (md.statistics = Meta.Statistics(cw.data))
+    cw.compute_statistics && (md.statistics = Meta.Statistics(cw.parqtype, parqtype(enctype), cw.data))
     cw.thrift_metadata = o
     cw.nwritten
 end
@@ -603,10 +584,9 @@ function _writepages_dictionary!(io::IO, cw::ColumnWriter, s::ParquetBitsType;
 end
 function _writepages_default!(io::IO, cw::ColumnWriter, s::ParquetBitsType;
                               compress=identity,
-                              compute_statistics::Bool=false
                              )
     for p ∈ cw.partitions
-        pw = PageWriter(cw.parqtype, s, view(cw.data, p), :plain; compress, compute_statistics)
+        pw = PageWriter(cw.parqtype, s, view(cw.data, p), :plain; compress)
         _write_page!(io, cw, pw)
     end
 end
@@ -616,9 +596,9 @@ function _writepages!(io::IO, cw::ColumnWriter, s::ParquetBitsType;
                       compute_statistics::Bool=false
                      )
     if cw.is_dict
-        _writepages_dictionary!(io, cw, s; compress, compute_statistics)
+        _writepages_dictionary!(io, cw, s; compress)
     else
-        _writepages_default!(io, cw, s; compress, compute_statistics)
+        _writepages_default!(io, cw, s; compress)
     end
 end
 #====================================================================================================

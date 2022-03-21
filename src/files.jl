@@ -29,6 +29,8 @@ mainpath(fm::FileManager) = fm.main_path
 
 CacheVector(fm::FileManager, p::AbstractPath) = CacheVector(Fetcher(p; use_mmap=fm.read_opts.use_mmap), fm.read_opts)
 
+ReadOptions(fm::FileManager) = fm.read_opts
+
 """
     _should_load_initial(fm)
 

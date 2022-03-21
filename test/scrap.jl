@@ -55,25 +55,14 @@ function fastparquetfile(v::AbstractVector{UInt8}; kw...)
     end
 end
 
-function find_data_start(v::AbstractVector, 𝒻=Parquet2.getdecompressor(:zstd))
-    for i ∈ 1:length(v)
-        try
-            return 𝒻(v[i:end])
-        catch
-            @error("nope $i")
-        end
-    end
-end
-
-function parallel_load(ds::Dataset)
-    names(ds) |> Map(n -> Symbol(n)=>load(ds, n)) |> tcollect |> NamedTuple |> DataFrame
-end
-
 scrap() = quote
     tbl = standard_test_table(5)
+    statscols = ["floats", "ints_missing", "strings", "timestamps"]
+    v = writefile(Vector{UInt8}, tbl; compute_statistics=statscols)
+    popfirst!(statscols)
+    ds = Dataset(v; use_statistics=statscols)
+    o = Tables.columntable(ds)
 
-    v = writefile(Vector{UInt8}, tbl; compute_statistics=[:ints])
-
-    ds = Dataset(v)
+    c = ds[1][1]
 end
 
