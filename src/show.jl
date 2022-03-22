@@ -7,7 +7,10 @@ function Base.show(io::IO, ::MIME"text/plain", v::CacheVector)
     isempty(v.cache) || print(io, " (bytes loaded: ", values(v.cache) |> Map(length) |> sum, ")")
     nothing
 end
-Base.show(io::IO, v::CacheVector) = show(io, MIME("text/plain"), v)
+function Base.show(io::IO, v::CacheVector) 
+    show(io, typeof(v))
+    print(io, "(length=", length(v), ")")
+end
 
 
 show_nbytes(io::IO, n::Integer) = print(io, "(", n, " bytes)")
@@ -20,9 +23,11 @@ function show_schema_row(io::IO, n::Integer, name, type)
     print(io, "\n")
 end
 
-function Base.show(io::IO, t::ParquetTable)
+_split_type_string(obj) = split(sprint(show, typeof(obj)), "{")[1]
+
+function Base.show(io::IO, ::MIME"text/plain", t::ParquetTable)
     printstyled(io, "≔ ", color=:blue)
-    str = split(sprint(show, typeof(t)), "{")[1]
+    str = _split_type_string(t)
     print(io, str, " ")
     show_nbytes(io, nbytes(t))
     isnrowsknown(t) && printstyled(io, " (", nrow(t), " rows)", color=:green)
@@ -34,8 +39,12 @@ function Base.show(io::IO, t::ParquetTable)
         foreach(tpl -> show_schema_row(io, tpl...), zip(1:length(sch.names), sch.names, sch.types))
     end
 end
+function Base.show(io::IO, t::ParquetTable)
+    print(io, _split_type_string(t))    
+    print(io, "(ncolumns=", DataAPI.ncol(t), ")")
+end
 
-function Base.show(io::IO, c::Column)
+function Base.show(io::IO, ::MIME"text/plain", c::Column)
     printstyled(io, "⫶ ", color=:blue)
     print(io, typeof(c), " ")
     printstyled(io, sprint(show, name(c)), color=:yellow)
@@ -54,8 +63,10 @@ function Base.show(io::IO, c::Column)
         end
     end
 end
+Base.show(io::IO, c::Column) = print(io, typeof(c), "(\"", name(c), "\")")
 
-function Base.show(io::IO, fw::FileWriter)
+
+function Base.show(io::IO, ::MIME"text/plain", fw::FileWriter)
     printstyled(io, "✏ ", color=:blue)
     print(io, typeof(fw), "(", fw.path, ")")
 end

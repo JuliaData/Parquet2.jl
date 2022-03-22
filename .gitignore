@@ -3,5 +3,6 @@
 /test/data/ignore
 /test/pyenv/fastparquet/
 /test/*.parq
+/test/_scrap*
 poetry.lock
 .minio.sys

@@ -22,8 +22,8 @@ using Transducers: R_, inner, halve
 
 using DataAPI: nrow, ncol
 
-#TODO: remove
-using Infiltrator
+# for debugging, not in dependencies
+#using Infiltrator
 
 
 const MAGIC = b"PAR1"
