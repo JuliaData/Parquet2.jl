@@ -1,7 +1,7 @@
 name = "Parquet2"
 uuid = "98572fba-bba0-415d-956f-fa77e587d26d"
 authors = ["Expanding Man <savastio@protonmail.com> and contributors"]
-version = "0.1.0"
+version = "0.1.1"
 
 [deps]
 AbstractTrees = "1520ce14-60c1-5f80-bbc7-55ef81b5835c"
@@ -47,7 +47,7 @@ LightBSON = "0.2"
 OrderedCollections = "1"
 PooledArrays = "1"
 SentinelArrays = "1"
-Snappy = "0.3"
+Snappy = "0.3, 0.4"
 StaticArrays = "1"
 TableOperations = "1"
 Tables = "1.7"
