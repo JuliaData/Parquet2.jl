@@ -193,7 +193,7 @@ function ReadOptions(;kw...)
                 get(kw, :load_initial, nothing),
                 get(kw, :parallel_column_loading, nothing),
                 fromkw(ColumnOption, kw, :allow_string_copying, true),
-                fromkw(ColumnOption, kw, :lazy_dictionary, true),
+                fromkw(ColumnOption, kw, :lazy_dictionary, false),
                 fromkw(ColumnOption, kw, :parallel_page_loading, false),
                 fromkw(ColumnOption, kw, :use_statistics, false),
                )
