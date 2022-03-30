@@ -675,6 +675,10 @@ encoding(p::Page)::Symbol = encoding(p.header)
 
 isdictpool(p::Page) = p.header isa DictionaryPageHeader
 
+isdictencoded(p::Page) = encoding(p) ∈ (:plain_dictionary, :rle_dictionary)
+
+isdictrefs(p::Page) = !isdictpool(p) && isdictencoded(p)
+
 colstartindex(p::Page{ℰ,<:DataPageHeader}) where {ℰ} = p.header.startidx
 
 function Page(h::Meta.PageHeader, buf::PageBuffer, k::Integer=1)
@@ -774,6 +778,7 @@ struct Column{𝒯<:ParquetType,𝒮<:Union{ParquetBitsType,ParqTree},ℱ<:Fetch
     lazy_dictionary::Bool
     parallel_page_loading::Bool
     use_statistics::Bool
+    eager_page_scanning::Bool
 end
 
 AbstractTrees.children(col::Column) = values(col.children)
@@ -872,8 +877,10 @@ hasdictencoding(col::Column) = any(enc -> enc ∈ (:rle_dictionary, :plain_dicti
     isdictencoded(col::Column)
 
 Returns `true` if *all* data in the column is dictionary encoded.
+
+This will force the scanning of pages.
 """
-isdictencoded(col::Column) = all(enc -> enc ∈ (:rle_dictionary, :plain_dictionary), encodings(col))
+isdictencoded(col::Column) = all(p -> isdictpool(p) || isdictencoded(p), pages(col))
 
 # this only works from the root node for now
 SchemaNode(r::SchemaNode, col::Column) = r[col.schema_path]
@@ -958,6 +965,7 @@ function Column(v::CacheVector, r::SchemaNode, coldict::AbstractDict, p::Abstrac
                                                evaloption(read_opts.lazy_dictionary, name(n), juliamissingtype(n)),
                                                evaloption(read_opts.parallel_page_loading, name(n), juliamissingtype(n)),
                                                evaloption(read_opts.use_statistics, name(n), juliamissingtype(n)),
+                                               evaloption(read_opts.eager_page_scanning, name(n), juliamissingtype(n)),
                                               )
 end
 
@@ -1116,11 +1124,11 @@ nvalues(pl::PageLoader)::Int = nvalues(pl.page)
 
 encoding(pl::PageLoader) = encoding(pl.page)
 
-isdictencoded(pl::PageLoader) = encoding(pl) ∈ (:plain_dictionary, :rle_dictionary)
+isdictencoded(pl::PageLoader) = isdictencoded(pl.page)
 
 isdictpool(pl::PageLoader) = isdictpool(pl.page)
 
-isdictrefs(pl::PageLoader) = !isdictpool(pl) && isdictencoded(pl)
+isdictrefs(pl::PageLoader) = isdictrefs(pl.page)
 
 hasdeflevels(pl::PageLoader, md::Integer=maxdeflevel(pl)) = md ≥ 1 && !isdictpool(pl)
 
@@ -1135,16 +1143,10 @@ colstartindex(pl::PageLoader) = colstartindex(pl.page)
     pageloaders(col)
 
 Return an iterator over `PageLoader` objects for each page in `col`.  Pages are constructed on iteration calls.
-
-If `pages(col)` is already cached, it will be deleted and re-created.
 """
 function pageloaders(col::Column)
     isnothing(col.data) && return Page[]
-    isempty(col.data.pages) || empty!(col.data.pages)
-    Iterators.map(PageIterator(col)) do p
-        push!(col.data.pages, p)
-        PageLoader(col, p)
-    end
+    Iterators.map(p -> PageLoader(col, p), pages(col))
 end
 
 

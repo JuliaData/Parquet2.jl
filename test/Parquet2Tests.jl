@@ -63,7 +63,7 @@ end
         end
         tbl = random_test_table()  # try to get a bit more variety in tests
         @testset "pyarrow" begin
-            table_compare(tbl, testload(:compressed_pyarrow))
+            table_compare(tbl, testload(:compressed_pyarrow; eager_page_scanning=false))
         end
     end
 
@@ -189,6 +189,14 @@ end
         table_compare(ds[2], tbls[2])
     end
 
+    @testset "dictionary" begin
+        v = [1, 1, 2, 2, missing]
+        # this test will also validate PooledVector interface
+        tbl = (A=Parquet2.PooledVector([1,2], Union{UInt32,Missing}[0,0,1,1,missing]),)
+        buf = writefile(Vector{UInt8}, tbl)
+        ds = Dataset(buf, lazy_dictionary=true)
+        @test Parquet2.load(ds[1][1]) ≐ v
+    end
 end
 
 # extra functionality that doesn't quite fit into reading or writing alone

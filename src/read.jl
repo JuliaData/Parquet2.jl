@@ -214,8 +214,12 @@ end
 function ColumnDictLoader(c::Column)
     jt = juliamissingtype(c)
     rt = jt >: Missing ? Union{Missing,UInt32} : UInt32
-    vals = Vector{rt}(undef, nvalues(c))
-    pool = Vector{nonmissingtype(rt)}()
+    vals = if jt >: Missing
+        zeros(Union{Missing,UInt32}, nvalues(c))
+    else
+        Vector{UInt32}(undef, nvalues(c))
+    end
+    pool = Vector{juliatype(c)}()
     P = c.parallel_page_loading
     ColumnDictLoader{typeof(c),P,eltype(vals),eltype(pool)}(c, vals, pool)
 end
@@ -266,10 +270,10 @@ function _loadplain_bytearrays!(o::AbstractVector{𝒯}, k::Integer, v::Abstract
     nothing
 end
 
-function _loadbits_hybrid!(o::AbstractVector{Union{Missing,Integer}}, k::Integer, n::Integer, hi::HybridIterator)
+function _loadbits_hybrid!(o::AbstractVector{>:Missing}, k::Integer, n::Integer, hi::HybridIterator)
     for r ∈ hi
         for x ∈ r
-            while ismissing(o[k])
+            while isassigned(o, k) && ismissing(o[k])
                 k += 1
             end
             o[k] = x
@@ -280,10 +284,8 @@ function _loadbits_hybrid!(o::AbstractVector{Union{Missing,Integer}}, k::Integer
 end
 function _loadbits_hybrid!(o::AbstractVector{<:Integer}, k::Integer, n::Integer, hi::HybridIterator)
     for r ∈ hi
-        for x ∈ r
-            view(o, k:(k+length(r)-1)) .= r
-            k += length(r)
-        end
+        view(o, k:(k+length(r)-1)) .= r
+        k += length(r)
     end
     k
 end
@@ -512,6 +514,9 @@ end
 
 function AbstractColumnLoader(c::Column)
     pt = parqtype(c)
+    c.eager_page_scanning && pages!(c)
+    #TODO: have to make sure we support all these kinds of string loading,
+    #also dictionary is very important for strings, currently doesn't work for strings
     if pt isa ParqString
         #if c.allow_string_copying
         #    ColumnStringLoader(c)
@@ -519,7 +524,7 @@ function AbstractColumnLoader(c::Column)
         #    ColumnStringViewLoader(c)
         #end
         ColumnStringLoader(c)
-    elseif isdictencoded(c) && c.lazy_dictionary
+    elseif c.eager_page_scanning && c.lazy_dictionary && isdictencoded(c)
         ColumnDictLoader(c)
     else
         ColumnAllocLoader(c)
