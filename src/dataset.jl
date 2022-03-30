@@ -46,8 +46,10 @@ The following keyword arguments are applicable for the dataset as a whole:
 
 The following keyword arguments are applicable to specific columns.  These can be passed either as a single value,
 a `NamedTuple`, `AbstractDict` or `ColumnOption`.  See [`ColumnOption`](@ref) for details.
-- `allow_string_copying` (`true`): Whether strings will be copied.  If `false` a reference to the underlying data
-    buffer needs to be maintained, meaning it can't be garbage collected to free up memory.
+- `allow_string_copying` (`false`): Whether strings will be copied.  If `false` a reference to the underlying data
+    buffer needs to be maintained, meaning it can't be garbage collected to free up memory.  Note also that
+    there will potentially be a large number of references stored in the output colun if this is `false`,
+    so setting this to `true` reduces garbage collector overhead.
 - `lazy_dictionary` (`true`):  Whether output columns will use a Julia categorical array representation which in
     some cases can ellide a large number of allocations.
 - `parallel_page_loading` (`false`): Whether data pages in the column should be loaded in parallel.  This comes
@@ -57,6 +59,11 @@ a `NamedTuple`, `AbstractDict` or `ColumnOption`.  See [`ColumnOption`](@ref) fo
     `AbstractVector`s so that statistics can be efficiently retrieved rather than being re-computed.
     Note that if this is `true` this will only be done for columns for which statistics are available.
     Otherwise, statistics can be retrieved with `ColumnStatistics(col)`.
+- `eager_page_scanning` (`true`): It is not in general possible to infer all page metadata without iterating over
+    the columns entire data buffer.  This can be elided, but doing so limits what can be done to accommodate data
+    loaded from the column.  Turning this option off will reduce the overhead of loading metadata for the column
+    but may increase the cost of allocating the output.  If `false` specialized string and dictionary outputs
+    will not be used (loading the column will be maximally allocating).
 
 ## Usage
 ```julia

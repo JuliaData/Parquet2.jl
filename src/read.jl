@@ -173,29 +173,24 @@ Base.values(co::ColumnStringLoader) = co.values
 A `Column` wrapper for deserializing strings without copying.  The resulting output needs
 to maintain a reference to the original parquet buffer to keep it from being garbage collected,
 therefore using this loader requires keeping the entire parquet `RowGroup` in memory.
-
-**TODO:** The option to use this is currently disabled.  It's a bit tricky because this
-needs to use raw pointers because of garbage collection issues.
 """
-struct ColumnStringViewLoader{𝒞<:Column,P,𝒯,ℛ} <: AbstractColumnLoader{𝒞,P}
+struct ColumnStringViewLoader{𝒞<:Column,P,𝒯} <: AbstractColumnLoader{𝒞,P}
     column::𝒞
     values::Vector{𝒯}
-    pool::Vector{WeakRefString}
-    ref::RefValue{ℛ}
+    refs::Set{Ref}  # should not need explicit typing since we don't access it
 end
 
 parqtype(co::ColumnStringViewLoader, pl::PageLoader) = ParqString()
 
 function ColumnStringViewLoader(c::Column)
-    pt = parqtype(c)
-    _check_column_string_type(pt)
     et = juliamissingtype(c) >: Missing ? Union{Missing,WeakRefString} : WeakRefString
     vals = Vector{et}(undef, nvalues(c))
-    pool = Vector{WeakRefString}()
-    ColumnStringViewLoader{typeof(c),false,eltype(vals),typeof(c.data.data)}(c, vals, pool, Ref(c.data.data))
+    ColumnStringViewLoader{typeof(c),false,eltype(vals)}(c, vals, Set{Ref}())
 end
 
-Base.values(co::ColumnStringViewLoader) = StringViewVector(co.values, co.ref)
+function Base.values(co::ColumnStringViewLoader)
+    StringRefVector{juliamissingtype(co.column),eltype(co.values)}(co.refs, co.values)
+end
 
 
 """
@@ -421,6 +416,14 @@ function _loadplain!(co::AbstractColumnLoader, pl::PageLoader)
 end
 
 """
+    init!(co::AbstractColumnLoader, pl::PageLoader)
+
+Perform any initialization needed to accommodate loading from the page on the column loader.
+"""
+init!(::AbstractColumnLoader, ::PageLoader) = nothing
+init!(co::ColumnStringViewLoader, pl::PageLoader) = push!(co.refs, Ref(view(pl)))
+
+"""
     load!(co::AbstractColumnLoader, pl::PageLoader)
 
 Deserialize a single page (wrapped by the page loader `pl`) into the
@@ -428,6 +431,7 @@ column loader output.
 """
 function load!(co::AbstractColumnLoader, pl::PageLoader)
     reset!(pl)
+    init!(co, pl)
     _checkreplevels(pl)
     _loaddeflevels!(co, pl)
     if isdictpool(pl)
@@ -515,17 +519,16 @@ end
 function AbstractColumnLoader(c::Column)
     pt = parqtype(c)
     c.eager_page_scanning && pages!(c)
-    #TODO: have to make sure we support all these kinds of string loading,
-    #also dictionary is very important for strings, currently doesn't work for strings
-    if pt isa ParqString
-        #if c.allow_string_copying
-        #    ColumnStringLoader(c)
-        #else
-        #    ColumnStringViewLoader(c)
-        #end
-        ColumnStringLoader(c)
-    elseif c.eager_page_scanning && c.lazy_dictionary && isdictencoded(c)
+    #TODO: ColumnStringViewDictLoader
+    if c.eager_page_scanning && c.lazy_dictionary && isdictencoded(c)
         ColumnDictLoader(c)
+    elseif pt isa ParqString && !hasdictencoding(c)
+        if c.allow_string_copying
+            ColumnStringLoader(c)
+        else
+            ColumnStringViewLoader(c)
+        end
+        #ColumnStringLoader(c)
     else
         ColumnAllocLoader(c)
     end

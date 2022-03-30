@@ -168,3 +168,31 @@ Base.@propagate_inbounds function Base.getindex(r::ParqRefVector{>:Missing}, i::
     @boundscheck checkbounds(r, i)
     @inbounds ismissing(r.orig[i]) ? missing : r.invpool[r.orig[i]]
 end
+
+
+"""
+    StringRefVector{𝒯,𝒮} <: AbstractVector{𝒯}
+
+An array (typically of strings) that stores references to buffers to keep them form being garbage collected.
+The main use case for this is to allow safely storing an array of `WeakRefString` which need not all
+point to the same buffer.
+"""
+struct StringRefVector{𝒯,𝒮} <: AbstractVector{𝒯}
+    refs::Set{Ref}  # shouldn't need to be type-specific as its never accessed
+    data::Vector{𝒮}
+end
+
+Base.size(v::StringRefVector) = size(v.data)
+Base.IndexStyle(::Type{<:StringRefVector}) = IndexLinear()
+
+addref!(v::StringRefVector, r::Ref) = push!(v.refs, r)
+
+Base.@propagate_inbounds function Base.getindex(r::StringRefVector, i::Int)
+    @boundscheck checkbounds(r, i)
+    @inbounds convert(eltype(r), r.data[i])
+end
+
+Base.@propagate_inbounds function Base.getindex(r::StringRefVector{>:Missing}, i::Int)
+    @boundscheck checkbounds(r, i)
+    @inbounds ismissing(r.data[i]) ? missing : convert(eltype(r), r.data[i])
+end
