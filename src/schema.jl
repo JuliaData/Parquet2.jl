@@ -119,6 +119,7 @@ end
 juliatype(::ParqDecimal)::Type{Dec64} = Dec64
 
 ParqDecimal(t::Meta.DecimalType) = ParqDecimal(-t.scale, t.precision)
+ParqDecimal(s::Meta.SchemaElement) = ParqDecimal(-s.scale, s.precision)
 
 # we don't yet support arbitrary precision decimals
 DecFP.Dec64(pd::ParqDecimal, x::Real) = Dec64(sign(x), x, pd.scale)
@@ -353,7 +354,7 @@ function _legacy_parqtype(s::Meta.SchemaElement)
         # enum type is read as a string
         ParqString()
     elseif t == 5
-        ParqDecimal()
+        ParqDecimal(s)
     elseif t == 6
         ParqDate()
     elseif t == 7
