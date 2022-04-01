@@ -102,18 +102,13 @@ function Dataset(fm::FileManager)
     opts = ReadOptions(fm)
     r = SchemaNode(m.schema; support_legacy=opts.support_legacy)
     ptree = PartitionNode(fm)
-    if _should_load_initial(fm)
-        rgs = m.row_groups |> Map() do rg
-            RowGroup(fm, r, rg, ptree; parallel_column_loading=opts.parallel_column_loading)
-        end |> collect
-        ridx = Dict{AbstractPath,Set{Int}}(fm.main_path=>Set(1:length(rgs)))
-    else
-        rgs = Vector{RowGroup}()
-        ridx = Dict{AbstractPath,Set{Int}}()
-    end
+    rgs = Vector{RowGroup}()
+    ridx = Dict{AbstractPath,Set{Int}}()
     pnames = OrderedSet(columnnames(ptree))
     nidx = (pnames, children(r) |> Map(name)) |> Cat() |> collect |> NameIndex
-    Dataset{typeof(fm)}(fm, m, r, rgs, ridx, nidx, ptree, pnames, unpack_thrift_metadata(m))
+    ds = Dataset{typeof(fm)}(fm, m, r, rgs, ridx, nidx, ptree, pnames, unpack_thrift_metadata(m))
+    _should_load_initial(fm) && appendall!(ds)
+    ds
 end
 function Dataset(p::AbstractPath; kw...)
     opts = filterkw(ReadOptions, kw)
@@ -127,9 +122,15 @@ ReadOptions(ds::Dataset) = ReadOptions(ds.file_manager)
 
 FileManager(ds::Dataset) = ds.file_manager
 
+"""
+    filelist(ds::Dataset)
+    filelist(fm::FileManager)
+
+Returns an `AbstractVector` containing the paths of all files associated with the dataset.
+"""
 filelist(ds::Dataset) = filelist(FileManager(ds))
 
-# not sure this makes much sense as an API but it sure is convenient
+# get underlying arrays
 Base.get(ds::Dataset) = get(ds.file_manager)
 Base.get(ds::Dataset, k) = get(ds.file_manager, k)
 
@@ -147,12 +148,14 @@ function _update_row_group_index!(ds::Dataset, p::AbstractPath, n::Integer)
 end
 
 """
-    append!(ds::Parquet2.Dataset, p; check=true)
+    append!(ds::Parquet2.Dataset, p; check=true, verbose=false)
 
 Append all row groups from the file `p` to the dataset row group metadata.  If `check`, will check if path is a valid
 parquet file first.  `p` must be a path that was discovered during the initial construction of the dataset.
+
+If `verbose=true` an `INFO` level logging message will be printed for each appended row group.
 """
-function Base.append!(ds::Dataset, p::AbstractPath=ds.file_manager.main_path; check::Bool=true)
+function Base.append!(ds::Dataset, p::AbstractPath; verbose::Bool=false, check::Bool=true)
     p ∈ keys(ds.row_group_index) && throw(ArgumentError("row groups for \"$p\" already exist in dataset"))
     v = get(ds.file_manager, p)
     m = readmeta(v; check)
@@ -160,12 +163,81 @@ function Base.append!(ds::Dataset, p::AbstractPath=ds.file_manager.main_path; ch
     rgs = m.row_groups |> Map(𝒻) |> collect
     _update_row_group_index!(ds, p, length(rgs))
     append!(ds.row_groups, rgs)
+    verbose && @info("appended row group from file $p")
     ds
 end
 Base.append!(ds::Dataset, p::AbstractString; kw...) = append!(ds, Path(p); kw...)
-function Base.append!(ds::Dataset, sp::Pair{<:AbstractString,<:AbstractString})
-    foreach(f -> append!(ds, f), filelist(ds) |> Filter(s -> occursin(directorystring(sp), string(s))))
+
+"""
+    append!(ds::Parquet2.Dataset, col=>val...; check=true)
+    append!(ds::Parquet2.Dataset; check=true, kw...)
+
+Append row groups for which the columns specified by `col` have the value `val`.  This applies only to
+"hive/drill" partition columns in file trees, therefore `col` and `val` must both be strings.  The selected
+row groups must satisfy *all* passed pairs.
+
+Alternatively, these can be passed as keyword arguments with the column names as the keys and the (string)
+values as the value constraints.
+
+## Examples
+```julia
+◖◗ showtree(ds)
+Root()
+├─ "A" => "1"
+│  └─ "B" => "alpha"
+├─ "A" => "2"
+│  └─ "B" => "alpha"
+└─ "A" => "3"
+   └─ "B" => "beta"
+
+◖◗ append!(ds, "A"=>"2", "B"=>"alpha", verbose=true);
+[ Info: appended row group from file \$HOME/data/hive_fastparquet.parq/A=2/B=alpha/part.0.parquet
+
+◖◗ append!(ds, A="3", B="alpha");  # in this case nothing is appended since now such row group exists
+```
+"""
+function Base.append!(ds::Dataset, sps::Pair{<:AbstractString,<:AbstractString}...; kw...)
+    𝒻 = s -> begin
+        all(sp -> occursin(directorystring(sp), string(s)), sps)
+    end
+    foreach(f -> append!(ds, f; kw...), filelist(ds) |> Filter(p -> p ∉ keys(ds.row_group_index)) |> Filter(𝒻))
+    ds
 end
+function Base.append!(ds::Dataset; check::Bool=true, verbose::Bool=false, kw...)
+    ps = pairs(kw) |> Map(p -> string(p[1])=>p[2])
+    append!(ds, ps...; check, verbose)
+end
+
+
+"""
+    append!(ds::Dataset, i::Integer; check=true)
+
+Append row group number `i` to the dataset.  The index `i` is the index of the array returned by `filelist`,
+that is, this is equivalent to `append!(ds, filelist(ds)[i])`.
+"""
+Base.append!(ds::Dataset, i::Integer; kw...) = append!(ds, filelist(ds)[i]; kw...)
+
+"""
+    appendall!(ds::Dataset; check=true)
+
+Append all row groups to the dataset.
+
+**WARNING**: Some parquet directory trees can be huge.  This function does nothing to check that what you are
+about to do is a good idea, so use it judiciously.
+"""
+function appendall!(ds::Dataset; kw...)
+    filelist(ds) |> Filter(p -> p ∉ keys(ds.row_group_index)) |> Map(p -> append!(ds, p; kw...)) |> foldxl(right, init=[])
+    ds
+end
+
+"""
+    showtree([io=stdout,] ds::Dataset)
+
+Show the "hive/drill" directory tree of the dataset.  The pairs printed in this tree can be passed as arguments to
+`append!` to append the corresponding row group to the dataset.
+"""
+showtree(io::IO, ds::Dataset) = showtree(io, ds.partition_tree)
+showtree(ds::Dataset) = showtree(stdout, ds)
 
 """
     dirname(ds::Dataset)
@@ -174,14 +246,21 @@ Get the parent directory of the dataset.
 """
 Base.dirname(ds::Dataset) = dirname(ds.file_manager)
 
+"""
+    partition_column_names(ds::Dataset)
+
+Get a list of all columns names of columns in the dataset used for file partitioning.  This is for files which
+have been written in the "hive/drill" file tree schema.
+"""
 partition_column_names(ds::Dataset) = ds.partition_column_names
 
 """
     pathof(ds::Parquet2.Dataset)
 
-Get the path of the file containing the main metadata for dataset `ds`.
+Get the main file path associated with the dataset.  Returns an empty path if the file is not associated
+with any path (i.e. `isempty(pathof(ds))` is `true` in that case).
 """
-Base.pathof(ds::Dataset) = isnothing(ds.path) ? nothing : ds.path
+Base.pathof(ds::Dataset) = ds.file_manager.main_path
 
 nbytes(ds::Dataset) = ds |> FileManager |> get |> length
 

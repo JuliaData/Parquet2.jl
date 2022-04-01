@@ -15,12 +15,19 @@ readfile
 FileWriter
 writefile
 
+filelist
+showtree
+append!(::Dataset)
+append!(::Dataset, ::Integer)
+append!(::Dataset, ::Pair{<:AbstractString,<:AbstractString}...)
+append!(::Dataset, ::AbstractPath)
+appendall!
+
 ColumnOption
 RowGroup
 Column
 load
 metadata
-ndistinct
 writeiterable!
 ```
 

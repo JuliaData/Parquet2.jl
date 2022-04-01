@@ -88,7 +88,7 @@ end
     end
 
     @testset "hive_fastparquet" begin
-        ds = testload(:hive_fastparquet)
+        ds = testload(:hive_fastparquet; load_initial=true)
         tbl = Tables.Columns(ds)
         @test tbl.A == string.([1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3])
         @test tbl.B == [fill("alpha", 8); fill("beta", 4)]
@@ -96,9 +96,27 @@ end
         @test tbl.data2 ≐ [1:11; missing]
     end
 
+    @testset "directory_tree" begin
+        ds = testload(:hive_fastparquet)
+        @test length(ds) == 0  # this shouldn't load until say so
+        @test names(ds) == ["A", "B", "data1", "data2"]
+        append!(ds, A="3", B="alpha")  # this one doesn't exist
+        @test length(ds) == 0
+        append!(ds, "A"=>"1", "B"=>"alpha")
+        tbl = Tables.Columns(ds)
+        @test tbl.A == fill("1", 4)
+        @test tbl.B == fill("alpha", 4)
+        Parquet2.appendall!(ds)
+        @test length(ds) == 3
+        tbl = Tables.Columns(ds)
+        @test names(ds) == ["A", "B", "data1", "data2"]
+        @test tbl.A == [fill("1", 4); fill("2", 4); fill("3", 4)]
+        @test tbl.B == [fill("alpha", 8); fill("beta", 4)]
+    end
+
     @testset "simple_spark" begin
         ds = testload(:simple_spark)
-        append!.((ds,), Parquet2.filelist(ds))
+        Parquet2.appendall!(ds)
         tbl = Tables.Columns(ds)
         @test tbl.A == ["test1", "test2"]
         @test tbl.id == [1, 2]
@@ -170,6 +188,22 @@ end
               )
         v = writefile(Vector{UInt8}, tbl; bson_columns=["bsons"])
         table_compare(Dataset(v), tbl)
+    end
+
+    @testset "yellow_tripdata" begin
+        ds = testload(:yellow_tripdata)
+        @test length(ds) == 0
+        @test length(Parquet2.filelist(ds)) == 4
+        append!(ds, 1)
+        @test length(ds) == 1
+        tbl = Tables.Columns(ds)
+        @test length(tbl) == 22
+        @test length(tbl.extra) == 10
+        Parquet2.appendall!(ds)
+        @test length(ds) == 4
+        tbl = Tables.Columns(ds)
+        @test length(tbl) == 22
+        @test length(tbl.trip_distance) == 40
     end
 
     @testset "empty" begin

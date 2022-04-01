@@ -17,6 +17,7 @@ struct FileManager{𝒫<:AbstractPath,ℱ<:Fetcher}
     directory::𝒫
     main_path::𝒫  # this is guaranteed to be the path to main_fetcher
     main::CacheVector{ℱ}
+    main_meta_only::Bool  # indicates main is metadata only (i.e. don't load row groups from here)
     aux::OrderedDict{𝒫,Union{Nothing,CacheVector{ℱ}}}
     read_opts::ReadOptions
 end
@@ -36,17 +37,18 @@ ReadOptions(fm::FileManager) = fm.read_opts
 
 Decide whether it is appropriate to load initial row groups.  If the option is explicitly set, we obey it.
 
-Otherwise, we try to load row gropus iff there is a main metadata file.
+Otherwise, we try to load row groups iff there is a main metadata file.
 """
 function _should_load_initial(fm::FileManager)
     if fm.read_opts.load_initial isa Bool
         fm.read_opts.load_initial
     else
-        isempty(fm.aux) || basename(fm.main_path) == "_metadata"
+        isempty(fm.aux)
     end
 end
 
 function Base.get(fm::FileManager, p::AbstractPath)
+    isempty(p) && return fm.main  # we treat the empty path as a default path
     p = abspath(p) # I don't *think* this can ever result in remote calls...
     p == fm.main_path && return fm.main
     v = get(fm.aux, p, missing)
@@ -61,7 +63,10 @@ Base.get(fm::FileManager) = fm.main
 
 auxpaths(fm::FileManager) = keys(fm.aux)
 
-filelist(fm::FileManager) = [fm.main_path; collect(auxpaths(fm))]
+function filelist(fm::FileManager)
+    ps = collect(auxpaths(fm))
+    fm.main_meta_only ? ps : [fm.main_path; ps]
+end
 
 # handle closing in cases where file handles are opened
 function Base.close(fm::FileManager)
@@ -80,17 +85,19 @@ addpath!(fm::FileManager, p::AbstractPath) = addpath!(fm, p, CacheVector(fm, p))
 function _FileManager_file(p::AbstractPath, opts::ReadOptions)
     p = abspath(p)
     v = CacheVector(Fetcher(p; use_mmap=opts.use_mmap), opts)
-    FileManager{typeof(p),fetchertype(v)}(typeof(p)(), p, v, OrderedDict(), opts)
+    FileManager{typeof(p),fetchertype(v)}(typeof(p)(), p, v, false, OrderedDict(), opts)
 end
 
 function _FileManager_dir(p::AbstractPath, opts::ReadOptions)
     p = abspath(p)
     # this should be the *only* call made to walkpath
     main = Ref{typeof(p)}()
+    main_meta_only = false
     fs = walkpath(p) |> Filter() do q
         isdir(q) && return false
         if basename(q) == "_metadata" && parent(q) == p
             main[] = q
+            main_meta_only = true
             return false
         end
         maybeparqfile(q)
@@ -99,7 +106,7 @@ function _FileManager_dir(p::AbstractPath, opts::ReadOptions)
     isassigned(main) || (main[] = popfirst!(fs))
     v = CacheVector(Fetcher(main[]), opts)
     dct = OrderedDict{typeof(p),Union{typeof(v),Nothing}}(q=>nothing for q ∈ fs)
-    FileManager{typeof(p),fetchertype(v)}(p, main[], v, dct, opts)
+    FileManager{typeof(p),fetchertype(v)}(p, main[], v, main_meta_only, dct, opts)
 end
 
 """
@@ -133,7 +140,7 @@ function FileManager(v::Union{AbstractVector{UInt8},IO},
     f = Fetcher(v)
     v = CacheVector(f, ReadOptions(;kw...))
     dct = OrderedDict{typeof(p),Union{Nothing,typeof(v)}}(Path(k)=>CacheVector(v, opts) for (k,v) ∈ dct)
-    FileManager(Path(), p, v, dct, ReadOptions(;kw...))
+    FileManager(Path(), p, v, false, dct, ReadOptions(;kw...))
 end
 
 
@@ -184,6 +191,8 @@ function columns(n::PartitionNode{𝒫}, dir::𝒫, ℓ::Integer) where {𝒫<:A
     end |> OrderedDict
 end
 
+Base.Pair(n::PartitionNode) = n.name=>n.value
+
 columnnames(n::PartitionNode) = PreOrderDFS(n) |> Filter(ν -> !ν.is_root) |> Map(ν -> ν.name) |> Unique() |> collect
 
 PartitionNode() = PartitionNode(true, Path(), "", "", PartitionNode{typeof(Path())}[])
@@ -191,3 +200,14 @@ PartitionNode() = PartitionNode(true, Path(), "", "", PartitionNode{typeof(Path(
 PartitionNode(fm::FileManager) = PartitionNode(dirname(fm), keys(fm.aux); is_root=true)
 
 directorystring(s::Pair{<:AbstractString,<:AbstractString}) = join((s[1], s[2]), "=")
+
+function showtree(io::IO, n::PartitionNode)
+    print_tree(io, n) do i, x
+        if isempty(x.name) && isempty(x.value)
+            print(i, "Root()")
+        else
+            show(i, Pair(x))
+        end
+    end
+end
+showtree(n::PartitionNode) = showtree(stdout, n)

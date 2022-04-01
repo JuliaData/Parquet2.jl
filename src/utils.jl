@@ -244,6 +244,20 @@ function parqrefs(v::AbstractVector{>:Missing}, r::AbstractVector=DataAPI.refarr
 end
 parqrefs(v::AbstractVector, r::AbstractVector=DataAPI.refarray(v)) = convert(Vector{UInt32}, r .- 1)
 
+"""
+    isparent(p::AbstractPath, q::AbstractPath)
+
+Returns true if `p` is a parent of `q` (not necessarily a direct parent), else false.
+"""
+function isparent(p::𝒫, q::𝒫) where {𝒫<:AbstractPath}
+    p.drive == q.drive || return false
+    p.root == q.root || return false
+    length(q.segments) ≥ length(p.segments) || return false
+    for (i, s) ∈ enumerate(p.segments)
+        q[i] == s || return false
+    end
+    true
+end
 
 #====================================================================================================
     NOTE:

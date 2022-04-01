@@ -550,6 +550,11 @@ Base.maximum(s::ColumnStatistics) = s.max
 
 Base.count(::typeof(ismissing), s::ColumnStatistics) = s.n_null
 
+"""
+    ndistinct(s::ColumnStatistics)
+
+Returns the number of distinct elements in the column.  `nothing` if not available.
+"""
 ndistinct(s::ColumnStatistics) = s.n_distinct
 
 has_any_statistics(cs::ColumnStatistics) = !all(isnothing, (cs.min, cs.max, cs.n_null, cs.n_distinct))

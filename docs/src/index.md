@@ -243,6 +243,107 @@ count(ismissing, stats)
 Parquet2.ndistinct(stats)
 ```
 
+## Multi-File Datasets
+
+!!! note
+    
+    As far as we are aware, there is no formal specification for *any* multi-file parquet formats.
+    The metadata contain fields which can indicate the locations of auxiliary files, but the most
+    common multi-file formats do not even utilize this feature.  Therefore, support for multi-file
+    formats has been a matter of trial and error.  We think Parquet2 currently supports the most
+    common cases, described below.
+
+Many parquet writers write output to many separate files with one or more row-groups per file.
+There are two common directory schema
+- Flat: a single directory containing many files.
+- "Hive" tree: directory names specify column values.
+
+In both cases all files have an identical schema, but in the latter case there are additional
+implied columns with the values set depending on the location in the directory.  The metadata may or
+may not be stored separately.
+
+To load multiple files, the path of a directory containing parquet data can be passed to `Dataset`
+which will try to infer the structure.  Because parquet directories structures are potentially
+enormous and may contain millions of individual files, `Dataset` will only load metadata from
+exactly one of these by default.  This gives users the ability to inspect the structure and decide
+which files to load.
+```julia
+using Parquet2
+using Parquet2: Dataset, filelist, appendall!, showtree
+
+ds = Dataset("test/data/hive_fastparquet.parq")  # this is in the Parquet2 test directory
+
+length(ds) == 0 # no row groups are active yet
+```
+
+The metadata for this dataset looks like:
+```julia
+≔ Dataset (1461 bytes)
+        1. "A": String
+        2. "B": String
+        3. "data1": Union{Missing, Float64}
+        4. "data2": Union{Missing, Float64}
+```
+
+The columns `A` and `B` are "implied", meaning they are only inferrable from the directory
+structure.  `Dataset` shows these as `String` columns.  Columns inferred from directory structure
+can only be strings.
+
+Now we can inspect this dataset to decide what to load.  We can see an explicit list of files
+```julia
+◖◗ filelist(ds)
+3-element Vector{PosixPath}:
+ p"/home/expandingman/.julia/dev/Parquet2/test/data/hive_fastparquet.parq/A=1/B=alpha/part.0.parquet"
+ p"/home/expandingman/.julia/dev/Parquet2/test/data/hive_fastparquet.parq/A=2/B=alpha/part.0.parquet"
+ p"/home/expandingman/.julia/dev/Parquet2/test/data/hive_fastparquet.parq/A=3/B=beta/part.0.parquet"
+```
+
+Or the column and directory structure
+```julia
+◖◗ showtree(ds)
+Root()
+├─ "A" => "1"
+│  └─ "B" => "alpha"
+├─ "A" => "2"
+│  └─ "B" => "alpha"
+└─ "A" => "3"
+   └─ "B" => "beta"
+```
+
+Row groups from these files can now be appended using `append!`
+```julia
+append!(ds, filelist(ds)[1])  # add row groups from the first file
+append!(ds, 1)  # a pun for the above.  in this case it throws an error because we already added it
+
+append!(ds, "B"=>"alpha")  # add all row groups with B="alpha" (the first 2 files); doesn't error
+append!(ds, "A"=>"1", "B"=>"alpha")  # add all row groups with *both* A="1" and B="alpha" (first 2)
+append!(ds, A="3", B="beta")  # can also do this with keyword arguments
+
+append!(ds, A="1", verbose=true)  # gives helpful log messages so we can see what happened
+```
+
+Note that calling `append!` will *NOT* read in the *data* from the files, only the *metadata*.
+Loading the data works the same way as in the single-file case, e.g. one can materialize columns
+with `Parquet2.load`, `Tables.getcolumn` or materializing the whole table with `Tables.columns` or
+`DataFrame`.  However, whenever data is loaded, it will be loaded only from the row groups for which
+metadata has been loaded.
+
+### TL;DR shutup, I just want to read all the data
+```julia
+Parquet2.Dataset(directory_name; load_initial=true)
+```
+or, equivalently
+```julia
+ds = Parquet2.Dataset(directory_name)
+Parquet2.appendall!(ds)
+# (again, you still need to load the data with DataFrame or whatever)
+```
+
+As we mentioned previously, parquet directory structures can be huge, and since there appears to be
+no formal specification for commonly used multi-file parquet formats, it might behoove you to check
+that Parquet2's idea of what files belong to the parquet is the same as yours with `filelist`.  So,
+you should use these options only if you are sure it is a good idea!
+
 ## Extensions
 The following packages are available for loading data from alternative (i.e. not the local
 file-system) sources:
