@@ -177,8 +177,7 @@ end
 
 function PartitionNode(dir::AbstractPath, files; kw...)
     wlk = files |> Map() do q
-        #TODO: calling Set(parents(ρ)) repeatedly is very inefficient
-        parents(q) |> Filter(ρ -> dir ∈ Set(parents(ρ)))
+        parents(q) |> Filter(ρ -> isparent(dir, ρ))
     end |> Cat() |> collect
     PartitionNode(wlk, dir; kw...)
 end
