@@ -259,6 +259,17 @@ function isparent(p::𝒫, q::𝒫) where {𝒫<:AbstractPath}
     true
 end
 
+"""
+    pathparent(p::AbstractPath)
+
+Find the immediate parent of path `p`.  As of writing, this is much more efficient than `parent` in
+FilePathsBase.
+"""
+function pathparent(p::AbstractPath)
+    hasparent(p) || return nothing
+    Path(p; segments=p.segments[1:(length(p.segments)-1)])
+end
+
 #====================================================================================================
     NOTE:
 

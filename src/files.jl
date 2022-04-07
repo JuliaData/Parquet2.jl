@@ -96,7 +96,7 @@ function _FileManager_dir(p::AbstractPath, opts::ReadOptions)
     # we are careful not to call isdir because it might make remote calls
     fs = walkpath(p) |> Filter() do q
         maybeparqfile(q) && return true
-        if basename(q) == "_metadata" && parent(q) == p
+        if basename(q) == "_metadata" && pathparent(q) == p
             main[] = q
             main_meta_only = true
         end
@@ -169,12 +169,13 @@ function PartitionNode(wlk, dir::AbstractPath; is_root::Bool=false)
         length(o) == 1 ? (o[1], "") : (o[1], o[2])
     end
     # wlk is result of walkpath; must only be called once because of remote file systems
-    ch = wlk |> Filter(p -> parent(p) == dir) |> Filter(p -> occursin("=", string(filename(p)))) |> collect
+    ch = wlk |> Filter(p -> pathparent(p) == dir) |> Filter(p -> occursin("=", string(filename(p)))) |> collect
     # the below is because lazy recursion is horribly confusing
     ch = [PartitionNode(wlk, p; is_root=false) for p ∈ ch]
     PartitionNode{typeof(dir)}(is_root, dir, name, value, ch)
 end
 
+#TODO: this is still painfully inefficient... probably need to use walkpath result
 function PartitionNode(dir::AbstractPath, files; kw...)
     wlk = files |> Map() do q
         parents(q) |> Filter(ρ -> isparent(dir, ρ))
