@@ -93,14 +93,14 @@ function _FileManager_dir(p::AbstractPath, opts::ReadOptions)
     # this should be the *only* call made to walkpath
     main = Ref{typeof(p)}()
     main_meta_only = false
+    # we are careful not to call isdir because it might make remote calls
     fs = walkpath(p) |> Filter() do q
-        isdir(q) && return false
+        maybeparqfile(q) && return true
         if basename(q) == "_metadata" && parent(q) == p
             main[] = q
             main_meta_only = true
-            return false
         end
-        maybeparqfile(q)
+        false
     end |> collect |> sort!
     isempty(fs) && throw(ArgumentError("no parquet data found in directory \"$p\""))
     isassigned(main) || (main[] = popfirst!(fs))
