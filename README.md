@@ -38,10 +38,14 @@ s3ds = Parquet2.Dataset("s3://path/to/file")
 
 # can load multi-file datasets
 dsd = Parquet2.Dataset("/path/to/directory/")
+# multi-file datasets don't read everything by default
+append!(dsd, A="1", B="alpha")  # can append by partition columns
+# or read it all eagerly (WARNING! don't do this for gigantic directories)
+dsd = Parquet2.Dataset("/path/to/directory/"; load_initial=true)
 
 # write a file
 df = DataFrame(A=1:5, B=randn(5))
-Parquet2.writefile("/path/to/directory/", df)
+Parquet2.writefile("/path/to/file", df)
 
 # write a file to S3
 Parquet2.writefile("s3://path/to/file", df)
