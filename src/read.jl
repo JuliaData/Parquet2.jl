@@ -362,8 +362,8 @@ end
 
 function _checkreplevels(pl::PageLoader)
     if hasreplevels(pl)
-        error("tried to load repetition levels; this indicates an unsupported nested data format is improperly\
-              trying to load")
+        error("tried to load repetition levels; this indicates an unsupported nested data format is"*
+              "improperly trying to load")
     end
     nothing
 end
