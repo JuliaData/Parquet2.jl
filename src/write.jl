@@ -747,9 +747,8 @@ function writetable!(fw::FileWriter, tbl)
     if isempty(fw.colnames)
         fw.colnames = names
     elseif names ≠ fw.colnames
-        throw(ArgumentError("tried to write a table which is incompatible with initialized schema; \
-                            expected columns: $(fw.colnames) \
-                            got columns: $names"))
+        throw(ArgumentError("tried to write a table which is incompatible with initialized schema;"*
+                            "expected columns: $(fw.colnames)\ngot columns: $names"))
     end
     length(tbl) == 0 && return fw  # nothing more to do if empty
     nrows = length(first(tbl))
