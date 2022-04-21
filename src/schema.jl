@@ -563,6 +563,7 @@ has_any_statistics(cs::ColumnStatistics) = !all(isnothing, (cs.min, cs.max, cs.n
 function _thrift_unpack_value(t::ParquetType, ::Type{𝒯}, v::AbstractVector{UInt8}) where {𝒯}
     convertvalue(t, reinterpret(𝒯, v)[1])
 end
+_thrift_unpack_value(t::ParqByteArray, ::Type{<:AbstractVector{UInt8}}, v::AbstractVector{UInt8}) = convertvalue(t, v)
 _thrift_unpack_value(t::ParqString, ::Type, s::AbstractVector{UInt8}) = convertvalue(t, s)
 
 function ColumnStatistics(t::ParquetType, ::Type{𝒯}, c::Meta.Column) where {𝒯}
