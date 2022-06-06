@@ -231,6 +231,18 @@ end
         ds = Dataset(buf, lazy_dictionary=true)
         @test Parquet2.load(ds[1][1]) ≐ v
     end
+
+    @testset "filemove" begin
+        oldfn = "test_filemove.parquet"
+        newfn = "test_filemove_new.parquet"
+        df = (;x=[1])
+        Parquet2.writefile(oldfn, df)
+        mv(oldfn, newfn, force=true)
+        ds = Parquet2.Dataset(newfn)
+        @test Tables.columntable(ds).x[1] == 1
+        rm(newfn)
+    end
+
 end
 
 # extra functionality that doesn't quite fit into reading or writing alone
