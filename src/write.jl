@@ -768,7 +768,6 @@ function writetable!(fw::FileWriter, tbl)
         t = get!(fw.types, name, t)
 
         cw = ColumnWriter(name, v, t;
-                          file_path=fw.path,
                           compression_codec=evaloption(fw.options, :compression_codec, name, type),
                           npages=evaloption(fw.options, :npages, name, type),
                           metadata=evaloption(fw.options, :column_metadata, name, type),
