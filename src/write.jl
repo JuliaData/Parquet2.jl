@@ -3,8 +3,8 @@
        \begin{metadata}
 ====================================================================================================#
 # a reverse lookup, we can get this by looking at Metadata.thrift
-const THRIFT_BASE_TYPES = Dict(Bool=>0, UInt32=>1, UInt64=>2, #Int96=>3,
-                               Int32=>1, Int64=>2,
+const THRIFT_BASE_TYPES = Dict(Bool=>0, UInt8=>1, UInt16=>1, UInt32=>1, UInt64=>2, #Int96=>3,
+                               Int8=>1, Int16=>1, Int32=>1, Int64=>2,
                                Float32=>4, Float64=>5, Vector{UInt8}=>6,
                                (SVector{N,UInt8} where {N})=>7,
                               )
@@ -410,6 +410,10 @@ encodevalue(pt::ParqTime, ::ParqInt64, x::Time) = Int64(Dates.value(x - Time(0))
 encodevalue(::ParqJSON, ::ParqByteArray, x) = JSON3.write(x)
 encodevalue(::ParqBSON, ::ParqByteArray, x) = bson_write(UInt8[], x)
 encodevalue(::ParqUUID, ::ParqFixedByteArray, id::UUID) = int2staticarray(id.value)
+encodevalue(::ParquetType, ::ParqUInt8, x) = UInt32(x)
+encodevalue(::ParquetType, ::ParqUInt16, x) = UInt32(x)
+encodevalue(::ParquetType, ::ParqInt8, x) = Int32(x)
+encodevalue(::ParquetType, ::ParqInt16, x) = Int32(x)
 
 """
     writebitsplain(io, t::ParquetType, s::ParquetBitsType, x)

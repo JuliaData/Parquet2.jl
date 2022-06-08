@@ -286,6 +286,18 @@ end
         @test maximum(stats) == 1.0
         @test Parquet2.ndistinct(stats) == 5
     end
+
+    # see https://github.com/JuliaFolds/Transducers.jl/issues/524
+    @testset "promotions" begin
+        tbl = (A=[1,2], B=[1.0,2.0])
+        v = writefile(Vector{UInt8}, tbl)
+        ds = Dataset(v)
+        tbl′ = Tables.columns(ds)
+        @test eltype(tbl′.A) ≡ Int
+        @test eltype(tbl′.B) ≡ Float64
+        @test tbl′.A == tbl.A
+        @test tbl′.B == tbl.B
+    end
 end
 
 

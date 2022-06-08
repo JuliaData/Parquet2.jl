@@ -21,6 +21,8 @@ function standard_test_table(N::Integer=500)
            floats_missing=replace!(collect(Union{Missing,Float64}, 1.0:float(N)), 2.0=>missing),
            ints=collect(1:N),
            ints_missing=[1; missing; 3:N],
+           ushorts=collect(UInt16(1):UInt16(N)),
+           shorts=collect(Int16(1):Int16(N)),
            strings=[repeat(["kirk"], a); repeat(["spock"], a); repeat(["bones"], a+b)],
            strings_missing=["what up"; missing; repeat(["what up?"], N-2)],
            timestamps=DateTime(1970,1,1) .+ Minute.(1:N),

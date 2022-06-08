@@ -123,7 +123,6 @@ end
 
 # note that we are not currently generating the table "simple_spark" since we copy it from fastparquet
 function save_all()
-    #isdir("data") && rm("data", recursive=true, force=true)
     isdir("data") || mkdir("data")
     save_standard_test_fastparquet()
     save_standard_test_pyarrow()
