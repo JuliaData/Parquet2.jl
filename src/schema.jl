@@ -710,6 +710,8 @@ extra allocations by concatenating the levels.
 """
 function decompressedpageview(𝒻, p::Page, v::AbstractVector=view(p))
     if p.header isa DataPageHeader && p.header.nbytesdef ≥ 0
+        # seems doesn't compress in this case
+        encoding(p) == :rle_dictionary && return v
         k = p.header.nbytesrep
         reps = view(v, 1:k)
         k′ = p.header.nbytesdef

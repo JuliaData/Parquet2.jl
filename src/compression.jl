@@ -11,7 +11,7 @@ getcodecname(n::Integer) = thriftenum(Meta.CompressionCodec, n)
 
 Get the function `𝒻(::AbstractVector{UInt8})::AbstractVector{UInt8}` for compressing data to codec `s`.
 """
-getcompressor(s::Symbol) = getcompressor(Val{s})
+getcompressor(s::Symbol) = getcompressor(Val(s))
 getcompressor(n::Integer) = getcompressor(getcodecname(n))
 
 """
@@ -19,32 +19,32 @@ getcompressor(n::Integer) = getcompressor(getcodecname(n))
 
 Get the function `𝒻(::AbstractVector{UInt8})::AbstractVector{UInt8}` for decompressing data from codec `s`.
 """
-getdecompressor(s::Symbol) = getdecompressor(Val{s})
+getdecompressor(s::Symbol) = getdecompressor(Val(s))
 getdecompressor(n::Integer) = getdecompressor(getcodecname(n))
 
 
-getcompressor(::Type{s}) where {s} = throw(ArgumentError("unknown compression codec $s"))
-getdecompressor(::Type{s}) where {s} = throw(ArgumentError("unknown compression codec $s"))
+getcompressor(::Val) = throw(ArgumentError("unknown compression codec $s"))
+getdecompressor(::Val) = throw(ArgumentError("unknown compression codec $s"))
 
-getcompressor(::Type{Val{:uncompressed}}) = identity
-getdecompressor(::Type{Val{:uncompressed}}) = identity
+getcompressor(::Val{:uncompressed}) = identity
+getdecompressor(::Val{:uncompressed}) = identity
 
-getcompressor(::Type{Val{:snappy}}) = Snappy.compress ∘ Vector
-getdecompressor(::Type{Val{:snappy}}) = Snappy.uncompress ∘ Vector
+getcompressor(::Val{:snappy}) = Snappy.compress ∘ Vector
+getdecompressor(::Val{:snappy}) = Snappy.uncompress ∘ Vector
 
-getcompressor(::Type{Val{:gzip}}) = v -> transcode(GzipCompressor, Vector(v))
-getdecompressor(::Type{Val{:gzip}}) = v -> transcode(GzipDecompressor, Vector(v))
+getcompressor(::Val{:gzip}) = v -> transcode(GzipCompressor, Vector(v))
+getdecompressor(::Val{:gzip}) = v -> transcode(GzipDecompressor, Vector(v))
 
-getcompressor(::Type{Val{:zstd}}) = v -> transcode(ZstdCompressor, Vector(v))
-getdecompressor(::Type{Val{:zstd}}) = v -> transcode(ZstdDecompressor, Vector(v))
+getcompressor(::Val{:zstd}) = v -> transcode(ZstdCompressor, Vector(v))
+getdecompressor(::Val{:zstd}) = v -> transcode(ZstdDecompressor, Vector(v))
 
-function compress(::Type{𝒱}, v) where {𝒱}
+function compress(V::Val, v)
     io = IOBuffer()
     writepadded(io, v)
-    getcompressor(𝒱)(take!(io))
+    getcompressor(V)(take!(io))
 end
 
-compress(s::Symbol, v) = compress(Val{s}, v)
+compress(s::Symbol, v) = compress(Val(s), v)
 
 function thrift_codec_code(s::Symbol)
     Int32(if s == :uncompressed
@@ -67,4 +67,4 @@ function thrift_codec_code(s::Symbol)
         throw(ArgumentError("invalid compression codec $s"))
     end)
 end
-thrift_codec_code(::Type{Val{𝒮}}) where {𝒮} = thrift_codec_code(𝒮)
+thrift_codec_code(::Val{𝒮}) where {𝒮} = thrift_codec_code(𝒮)
