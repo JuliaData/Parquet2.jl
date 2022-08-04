@@ -187,7 +187,7 @@ Dates.DateTime(pdt::ParqDateTime, x) = unix2datetime(fld(x, 10^(-pdt.exponent)))
 function Dates.DateTime(pdt::ParqDateTime, x::UInt96)
     a, b = decompose(x)
     d = Date(1970,1,1) - Day(2440588) + Day(b)  # who the fuck knows
-    t = Time(0) + Nanosecond(a)
+    t = Time(Millisecond(round(Int, a*10.0^(-6))))
     DateTime(d, t)
 end
 
