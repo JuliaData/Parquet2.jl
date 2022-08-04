@@ -580,6 +580,7 @@ function ColumnStatistics(t::ParquetType, ::Type{ğ’¯}, c::Meta.Column) where {ğ
     ColumnStatistics{juliatype(t)}(mn, mx, thriftget(st, :null_count, nothing), thriftget(st, :distinct_count, nothing))
 end
 ColumnStatistics(t::ParquetType, ::Nothing) = ColumnStatistics{juliatype(t)}(nothing, nothing, nothing, nothing)
+ColumnStatistics(t::ParquetType, ::Type, ::Nothing) = ColumnStatistics(t, nothing)
 
 
 """
