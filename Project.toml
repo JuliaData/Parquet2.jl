@@ -1,11 +1,12 @@
 name = "Parquet2"
 uuid = "98572fba-bba0-415d-956f-fa77e587d26d"
 authors = ["Expanding Man <savastio@protonmail.com> and contributors"]
-version = "0.1.11"
+version = "0.1.12"
 
 [deps]
 AbstractTrees = "1520ce14-60c1-5f80-bbc7-55ef81b5835c"
 BitIntegers = "c3b6d118-76ef-56ca-8cc7-ebb389d030a1"
+CodecLz4 = "5ba52731-8f18-5e0d-9241-30f10d1ec561"
 CodecZlib = "944b1d66-785c-5afd-91f1-9de20f533193"
 CodecZstd = "6b39b394-51ab-5f42-8807-6242bab2b4c2"
 DataAPI = "9a962f9c-6df0-11e9-0e5d-c546b8b5ee8a"
@@ -31,9 +32,9 @@ UUIDs = "cf7118a7-6976-5b1a-9a39-7adc72f591a4"
 WeakRefStrings = "ea10d353-3f73-51f8-a26c-33c1cb351aa5"
 
 [compat]
-julia = "1.6"
 AbstractTrees = "0.3, 0.4"
 BitIntegers = "0.2"
+CodecLz4 = "0.4"
 CodecZlib = "0.7"
 CodecZstd = "0.7"
 DataAPI = "1"
@@ -54,6 +55,7 @@ Tables = "1.7"
 Thrift = "0.8"
 Transducers = "0.4"
 WeakRefStrings = "1"
+julia = "1.6"
 
 [extras]
 Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"

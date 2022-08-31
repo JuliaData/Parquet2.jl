@@ -1,5 +1,6 @@
-using PyCall, Dates, UUIDs, DataFrames, Random, BenchmarkTools, OrderedCollections, JSON3, LightBSON, Transducers
+using PyCall, Dates, UUIDs, DataFrames, Random, BenchmarkTools
 using Parquet2
+using Parquet2.LightBSON, Parquet2.Transducers, Parquet2.OrderedCollections, Parquet2.JSON3
 
 include("gentables.jl")
 
@@ -97,8 +98,7 @@ function save_hive_fastparquet()
                      )
 end
 
-function _compression_arg(tbl)
-    cs = ["SNAPPY", "GZIP", "ZSTD"]
+function _compression_arg(tbl, cs)
     o = Dict{String,Any}()
     for (i, (k,_)) ∈ enumerate(pairs(tbl))
         c = cs[mod1(i, length(cs))]
@@ -110,14 +110,14 @@ end
 function save_compressed_fastparquet(tbl=standard_test_table())
     df = to_pandas(tbl)
     fastparquet.write(testfilename(:compressed_fastparquet), df,
-                      compression=_compression_arg(tbl),
+                      compression=_compression_arg(tbl, ["SNAPPY", "GZIP", "ZSTD"]),
                      )
 end
 
 function save_compressed_pyarrow(tbl=random_test_table())
     df = to_pandas(tbl)
     pyarrowq.write_table(pyarrow.Table.from_pandas(df), testfilename(:compressed_pyarrow), version="2.6",
-                         compression=_compression_arg(tbl),
+                         compression=_compression_arg(tbl, ["LZ4", "SNAPPY", "GZIP", "ZSTD"]),
                         )
 end
 

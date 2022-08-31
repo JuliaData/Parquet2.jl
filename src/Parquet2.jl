@@ -9,7 +9,7 @@ module Parquet2
 using Transducers, Tables, Dates, UUIDs, Mmap, StaticArrays, AbstractTrees, DataAPI, FilePathsBase, TableOperations
 using BitIntegers, Thrift, LRUCache, FillArrays, OrderedCollections, DecFP, JSON3, LightBSON, WeakRefStrings
 #compression codecs
-using Snappy, CodecZlib, CodecZstd
+using Snappy, CodecZlib, CodecZstd, CodecLz4
 
 using TableOperations: select, Select
 

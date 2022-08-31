@@ -23,8 +23,8 @@ getdecompressor(s::Symbol) = getdecompressor(Val(s))
 getdecompressor(n::Integer) = getdecompressor(getcodecname(n))
 
 
-getcompressor(::Val) = throw(ArgumentError("unknown compression codec $s"))
-getdecompressor(::Val) = throw(ArgumentError("unknown compression codec $s"))
+getcompressor(::Val{S}) where {S} = throw(ArgumentError("unknown compression codec $S"))
+getdecompressor(::Val{S}) where {S} = throw(ArgumentError("unknown compression codec $S"))
 
 getcompressor(::Val{:uncompressed}) = identity
 getdecompressor(::Val{:uncompressed}) = identity
@@ -37,6 +37,14 @@ getdecompressor(::Val{:gzip}) = v -> transcode(GzipDecompressor, Vector(v))
 
 getcompressor(::Val{:zstd}) = v -> transcode(ZstdCompressor, Vector(v))
 getdecompressor(::Val{:zstd}) = v -> transcode(ZstdDecompressor, Vector(v))
+
+getcompressor(::Val{:lz4_raw}) = v -> transcode(LZ4FastCompressor, Vector(v))
+getdecompressor(::Val{:lz4_raw}) = lz4_decompress ∘ Vector
+
+#  NOTE at least *some* implementations (fastparquet) treat these both the same, although it will
+#  undoubtedly crash spectacularly in some deprecated cases
+#getcompressor(::Val{:lz4}) = lz4_compress ∘ Vector
+#getdecompressor(::Val{:lz4}) = lz4_decompress ∘ Vector
 
 function compress(V::Val, v)
     io = IOBuffer()
