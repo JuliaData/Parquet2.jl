@@ -7,10 +7,9 @@ CurrentModule = Parquet2
 This package implements the [parquet tabular data storage
 format](https://github.com/apache/parquet-format) in pure Julia.  A particular emphasis is placed on
 selective loading, schema introspection and the flexibility to load data from a variety of sources such
-as S3 or min.io.  The package is based on a lazy data loading and caching system that allows users
-to load only the needed subsets of data rather than entire files.  This is particularly important
-for the parquet format since it is often used to store "large" quantities of data (i.e. much larger
-than is likely to fit in memory).
+as S3 or min.io.  This package allows you to load specific "row groups" (subsets of rows which are
+serialized separately) and columns to minimize the cost of loading specific subsets of data.  When
+memory mapping can be used this is done without loading more of the file than necessary.
 
 Parquet data loaded by Parquet2.jl is organized analogously to the underlying binary data schema:
 ```
@@ -344,7 +343,3 @@ no formal specification for commonly used multi-file parquet formats, it might b
 that Parquet2's idea of what files belong to the parquet is the same as yours with `filelist`.  So,
 you should use these options only if you are sure it is a good idea!
 
-## Extensions
-The following packages are available for loading data from alternative (i.e. not the local
-file-system) sources:
-- [ParquetS3.jl](https://gitlab.com/ExpandingMan/ParquetS3.jl)

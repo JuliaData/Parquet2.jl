@@ -34,7 +34,7 @@ have been given a parquet, use parquet.
 ## Why start from scratch instead of improving [Parquet.jl](https://github.com/JuliaIO/Parquet.jl)?
 Most of the features I wanted would have required (at least) a major re-write of the existing
 Parquet.jl, such as:
-- Lazy loading of data, especially specific row groups and columns.
+- Lazy loading of specific row groups and columns.
 - Flexibility to load from alternate file systems such as S3.
 - Progressive, cached loading from remote file systems.
 - An API that is more decomposable into the basic schema components.
@@ -53,8 +53,6 @@ which are optimal in all situations, some options the user might want to conside
 when reading include:
 - `use_mmap`: Memory mapping is enabled by default and should always be strictly the better option
     where available.
-- `subset_length`, `max_subsets`,`fetch_by_column`, `preload`: These control caching that is likely only useful in remote
-    contexts.  They should be left at their defaults when dealing with local file systems.
 - `parallel_page_loading`: Whether pages are loaded on parallel threads.  This has not been
     implemented for strings.  Non-string columns with very many pages may benefit from turning this
     on (many pages are more likely if there are a huge number of values per row group, certain
