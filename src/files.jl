@@ -30,7 +30,7 @@ mainpath(fm::FileManager) = fm.main_path
 
 function Base.read(opts::ReadOptions, p::AbstractPath)
     if p isa SystemPath && opts.use_mmap
-        mmap(p; grow=false, shared=opts.mmap_shared)
+        Mmap.mmap(p; grow=false, shared=opts.mmap_shared)
     else
         read(p)
     end
