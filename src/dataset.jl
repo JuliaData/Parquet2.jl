@@ -32,11 +32,8 @@ The following keyword arguments are applicable for the dataset as a whole:
     by the metadata.  When this option is `false` the metadata will be interpreted strictly.
 - `use_mmap` (`true`): Whether to use memory mapping for reading the file.  Only applicable for files on the
     local file system.  In some cases enabling this can drastically increase read performance.
-- `subset_length` (`nothing`): The size (in bytes) of file subsets which are fetched from the data source.
-    If `nothing` an appropriately large value will be automatically chosen.
-- `max_subsets` (`typemax(Int)`): The maximum number of buffer subsets which can be simultaneously loaded.
-- `fetch_by_column` (`false`): If `true`, the reader will attempt to access only the data for requested columns.
-    Can be helpful in IO-limited cases when reading few columns from large files with many columns.
+- `mmap_shared` (`true`): Whether memory mapped buffers can be shared with other processes.  See documentation
+    for `Mmap.mmap`.
 - `preload` (`false`):  Whether all data should be fetched on constructing the `Dataset` regardless of the
     above options.
 - `load_initial` (`nothing`):  Whether the `RowGroup`s should be eagerly loaded into memory.  If `nothing`, this
@@ -266,7 +263,7 @@ nbytes(ds::Dataset) = ds |> FileManager |> get |> length
 
 _min_parquet_size() = 2*length(MAGIC) + FOOTER_LENGTH
 
-function checkparquet(v::CacheVector)
+function checkparquet(v::Buffer)
     isempty(v) && throw(ArgumentError("invalid parquet: provided buffer is empty"))
     if length(v) < _min_parquet_size()
         throw(ArgumentError("invalid parquet: buffer of length $(length(v)) is shorter than minimum "*
@@ -278,16 +275,18 @@ function checkparquet(v::CacheVector)
     end
 end
 
-function readmetalength(v::CacheVector)
+function readmetalength(v::Buffer)
     j = length(v) - length(MAGIC) - FOOTER_LENGTH + 1
     only(reinterpret(Int32, v[j:(j+3)]))
 end
 
-function readmeta(v::CacheVector; check::Bool=true)
+function readmeta(v::Buffer; check::Bool=true)
     check && checkparquet(v)
     ℓ = readmetalength(v)
     a = length(v) - length(MAGIC) - FOOTER_LENGTH - ℓ
-    m = readthrift(CacheIO(v, a), Meta.FileMetaData)
+    io = IOBuffer(v)
+    seek(io, a)
+    m = readthrift(io, Meta.FileMetaData)
     @debug("read parquet Dataset metadata")
     m
 end

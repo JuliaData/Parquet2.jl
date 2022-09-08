@@ -168,10 +168,7 @@ struct ReadOptions <: OptionSet
     # file options
     support_legacy::Bool
     use_mmap::Bool
-    subset_length::Union{Int,Nothing}
-    max_subsets::Int
-    fetch_by_column::Bool
-    preload::Bool
+    mmap_shared::Bool
     load_initial::Union{Nothing,Bool}
     parallel_column_loading::Union{Nothing,Bool}
 
@@ -187,10 +184,7 @@ function ReadOptions(;kw...)
     validatekeywords(ReadOptions, kw)
     ReadOptions(get(kw, :support_legacy, true),
                 get(kw, :use_mmap, true),
-                get(kw, :subset_length, nothing),
-                get(kw, :max_subsets, typemax(Int)),
-                get(kw, :fetch_by_column, false),
-                get(kw, :preload, false),
+                get(kw, :mmap_shared, true),
                 get(kw, :load_initial, nothing),
                 get(kw, :parallel_column_loading, nothing),
                 fromkw(ColumnOption, kw, :allow_string_copying, false),

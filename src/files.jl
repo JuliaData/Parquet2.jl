@@ -10,15 +10,15 @@ maybeparqfile(p::AbstractPath) = startswith(extension(p), "parq")
 """
     FileManager
 
-Data structure containing references to `CacheVector` objects providing an interface to access any file in
+Data structure containing references to `Vector{UInt8}` objects providing an interface to access any file in
 a parquet file directory tree.  Is directory schema agnostic.
 """
-struct FileManager{𝒫<:AbstractPath,ℱ<:Fetcher}
+struct FileManager{𝒫<:AbstractPath}
     directory::𝒫
     main_path::𝒫  # this is guaranteed to be the path to main_fetcher
-    main::CacheVector{ℱ}
+    main::Buffer
     main_meta_only::Bool  # indicates main is metadata only (i.e. don't load row groups from here)
-    aux::OrderedDict{𝒫,Union{Nothing,CacheVector{ℱ}}}
+    aux::OrderedDict{𝒫,Union{Nothing,Buffer}}
     read_opts::ReadOptions
 end
 
@@ -28,7 +28,15 @@ Base.joinpath(fm::FileManager, a...) = joinpath(dirname(fm), a...)
 
 mainpath(fm::FileManager) = fm.main_path
 
-CacheVector(fm::FileManager, p::AbstractPath) = CacheVector(Fetcher(p; use_mmap=fm.read_opts.use_mmap), fm.read_opts)
+function Base.read(opts::ReadOptions, p::AbstractPath)
+    if p isa SystemPath && opts.use_mmap
+        mmap(p; grow=false, shared=opts.mmap_shared)
+    else
+        read(p)
+    end
+end
+
+Base.read(fm::FileManager, p::AbstractPath) = read(fm.read_opts, p)
 
 ReadOptions(fm::FileManager) = fm.read_opts
 
@@ -54,7 +62,7 @@ function Base.get(fm::FileManager, p::AbstractPath)
     v = get(fm.aux, p, missing)
     ismissing(p) && throw(ArgumentError("path \"$p\" not known to Parquet2.FileManager"))
     if isnothing(v)
-        v = CacheVector(fm, p)
+        v = read(fm, p)
         fm.aux[p] = v
     end
     v
@@ -77,15 +85,15 @@ end
 """
     addpath!(fm::FileManager, p::AbstractPath)
 
-Add the path of a file object to be managed.  Data will be retrieved with a `Fetcher(p)`.
+Add the path of a file object to be managed.  This is lazy when using memory mapping but otherwise eager.
 """
-addpath!(fm::FileManager, p::AbstractPath, v::CacheVector) = (fm.aux[abspath(p)] = v)
-addpath!(fm::FileManager, p::AbstractPath) = addpath!(fm, p, CacheVector(fm, p))
+addpath!(fm::FileManager, p::AbstractPath, v::Buffer) = (fm.aux[abspath(p)] = v)
+addpath!(fm::FileManager, p::AbstractPath) = addpath!(fm, p, read(fm, p))
 
 function _FileManager_file(p::AbstractPath, opts::ReadOptions)
     p = abspath(p)
-    v = CacheVector(Fetcher(p; use_mmap=opts.use_mmap), opts)
-    FileManager{typeof(p),fetchertype(v)}(typeof(p)(), p, v, false, OrderedDict(), opts)
+    v = read(opts, p)
+    FileManager{typeof(p)}(typeof(p)(), p, v, false, OrderedDict(), opts)
 end
 
 function _FileManager_dir(p::AbstractPath, opts::ReadOptions)
@@ -104,9 +112,9 @@ function _FileManager_dir(p::AbstractPath, opts::ReadOptions)
     end |> collect |> sort!
     isempty(fs) && throw(ArgumentError("no parquet data found in directory \"$p\""))
     isassigned(main) || (main[] = popfirst!(fs))
-    v = CacheVector(Fetcher(main[]), opts)
+    v = read(opts, main[])
     dct = OrderedDict{typeof(p),Union{typeof(v),Nothing}}(q=>nothing for q ∈ fs)
-    FileManager{typeof(p),fetchertype(v)}(p, main[], v, main_meta_only, dct, opts)
+    FileManager{typeof(p)}(p, main[], v, main_meta_only, dct, opts)
 end
 
 """
@@ -137,9 +145,13 @@ function FileManager(v::Union{AbstractVector{UInt8},IO},
                      dct::AbstractDict=Dict();
                      kw...)
     p = Path()
-    f = Fetcher(v)
-    v = CacheVector(f, ReadOptions(;kw...))
-    dct = OrderedDict{typeof(p),Union{Nothing,typeof(v)}}(Path(k)=>CacheVector(v, opts) for (k,v) ∈ dct)
+    v = if v isa AbstractVector
+        convert(Vector{UInt8}, v)
+    else
+        read(v)
+    end
+    opts = ReadOptions(;kw...)
+    dct = OrderedDict{typeof(p),Union{Nothing,typeof(v)}}(Path(k)=>read(opts, v) for (k,v) ∈ dct)
     FileManager(Path(), p, v, false, dct, ReadOptions(;kw...))
 end
 

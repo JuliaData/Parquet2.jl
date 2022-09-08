@@ -1,18 +1,4 @@
 
-function Base.show(io::IO, ::MIME"text/plain", v::CacheVector)
-    show(io, typeof(v))
-    print(io, " of length ", length(v), "; ")
-    print(io, " (subset length: ", v.subset_length, ") ")
-    print(io, " (subsets loaded: ", ncached(v), ") ")
-    isempty(v.cache) || print(io, " (bytes loaded: ", values(v.cache) |> Map(length) |> sum, ")")
-    nothing
-end
-function Base.show(io::IO, v::CacheVector) 
-    show(io, typeof(v))
-    print(io, "(length=", length(v), ")")
-end
-
-
 show_nbytes(io::IO, n::Integer) = print(io, "(", n, " bytes)")
 
 function show_schema_row(io::IO, n::Integer, name, type)
@@ -40,7 +26,7 @@ function Base.show(io::IO, ::MIME"text/plain", t::ParquetTable)
     end
 end
 function Base.show(io::IO, t::ParquetTable)
-    print(io, _split_type_string(t))    
+    print(io, _split_type_string(t))
     print(io, "(ncolumns=", DataAPI.ncol(t), ")")
 end
 

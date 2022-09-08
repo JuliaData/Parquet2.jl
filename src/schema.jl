@@ -726,9 +726,9 @@ function decompressedpageview(𝒻, p::Page, v::AbstractVector=view(p))
 end
 
 
-struct ColumnData{𝒮<:ParquetBitsType,ℱ<:Fetcher}
+struct ColumnData{𝒮<:ParquetBitsType}
     basetype::𝒮
-    data::CacheVector{ℱ}
+    data::Buffer
     startindex::Int
     ℓ::Int  # size in bytes
     compressed_ℓ::Int
@@ -737,7 +737,6 @@ struct ColumnData{𝒮<:ParquetBitsType,ℱ<:Fetcher}
     dict_page_offset::Union{Int,Nothing}
     encodings::Vector{Symbol}
     pages::Vector{Page}
-    fetch_by_column::Bool
     compression_codec::Symbol
     decompressor::Function
     compressor::Function
@@ -771,7 +770,7 @@ v = Parquet2.load(c)  # load column values as a lazy AbstractVector
 v[:]  # fully load values into memory
 ```
 """
-struct Column{𝒯<:ParquetType,𝒮<:Union{ParquetBitsType,ParqTree},ℱ<:Fetcher}
+struct Column{𝒯<:ParquetType,𝒮<:Union{ParquetBitsType,ParqTree}}
     type::𝒯
     file_path::AbstractPath
     schema_path::Vector{String}
@@ -920,27 +919,26 @@ Get the key `k` from the key-value metadata for column `col`, returning `default
 """
 metadata(col::Column, k::AbstractString, default=nothing) = get(metadata(col), k, default)
 
-function columndata(v::CacheVector, mc::Meta.Column, elsize::Integer; read_opts::ReadOptions=ReadOptions())
+function columndata(v::Buffer, mc::Meta.Column, elsize::Integer; read_opts::ReadOptions=ReadOptions())
     m = mc.meta_data
     s = parqbasetype(m._type, elsize)
     cmp = getcompressor(m.codec)
     dcmp = getdecompressor(m.codec)
     encs = map(enc -> thriftenum(Meta.Encoding, enc), m.encodings)
-    ColumnData{typeof(s),fetchertype(v)}(s, v, initial_page_offset(mc)+1,
-                                         m.total_uncompressed_size,
-                                         m.total_compressed_size,
-                                         m.data_page_offset,
-                                         thriftget(mc, :index_page_offset, nothing),
-                                         thriftget(mc, :dict_page_offset, nothing),
-                                         encs,
-                                         Page[],
-                                         read_opts.fetch_by_column,
-                                         getcodecname(m.codec), dcmp, cmp
-                                        )
+    ColumnData{typeof(s)}(s, v, initial_page_offset(mc)+1,
+                          m.total_uncompressed_size,
+                          m.total_compressed_size,
+                          m.data_page_offset,
+                          thriftget(mc, :index_page_offset, nothing),
+                          thriftget(mc, :dict_page_offset, nothing),
+                          encs,
+                          Page[],
+                          getcodecname(m.codec), dcmp, cmp
+                         )
 end
-columndata(::CacheVector, ::Nothing, ::Integer; kw...) = nothing
+columndata(::Buffer, ::Nothing, ::Integer; kw...) = nothing
 
-function columnchildren(v::CacheVector, r::SchemaNode, n::SchemaNode,
+function columnchildren(v::Buffer, r::SchemaNode, n::SchemaNode,
                         coldict::AbstractDict, p::AbstractPath,
                         schp::AbstractVector{<:AbstractString},
                         nvals::Integer
@@ -955,7 +953,7 @@ function columnchildren(v::CacheVector, r::SchemaNode, n::SchemaNode,
     o
 end
 
-function Column(v::CacheVector, r::SchemaNode, coldict::AbstractDict, p::AbstractPath,
+function Column(v::Buffer, r::SchemaNode, coldict::AbstractDict, p::AbstractPath,
                 schp::AbstractVector{<:AbstractString}, nvals::Integer;
                 read_opts::ReadOptions=ReadOptions(),
                )
@@ -968,30 +966,22 @@ function Column(v::CacheVector, r::SchemaNode, coldict::AbstractDict, p::Abstrac
     chldrn = columnchildren(v, r, n, coldict, p, schp, nvals)
     stats = ColumnStatistics(t, juliatype(s), mc)
     nvals = isnothing(mc) ? nvals : mc.meta_data.num_values
-    Column{typeof(t),typeof(s),fetchertype(v)}(t, p, schp,
-                                               r, n, nvals, mdat,
-                                               chldrn, meta, stats,
-                                               evaloption(read_opts.allow_string_copying, name(n), juliamissingtype(n)),
-                                               evaloption(read_opts.lazy_dictionary, name(n), juliamissingtype(n)),
-                                               evaloption(read_opts.parallel_page_loading, name(n), juliamissingtype(n)),
-                                               evaloption(read_opts.use_statistics, name(n), juliamissingtype(n)),
-                                               evaloption(read_opts.eager_page_scanning, name(n), juliamissingtype(n)),
-                                              )
+    Column{typeof(t),typeof(s)}(t, p, schp,
+                                r, n, nvals, mdat,
+                                chldrn, meta, stats,
+                                evaloption(read_opts.allow_string_copying, name(n), juliamissingtype(n)),
+                                evaloption(read_opts.lazy_dictionary, name(n), juliamissingtype(n)),
+                                evaloption(read_opts.parallel_page_loading, name(n), juliamissingtype(n)),
+                                evaloption(read_opts.use_statistics, name(n), juliamissingtype(n)),
+                                evaloption(read_opts.eager_page_scanning, name(n), juliamissingtype(n)),
+                               )
 end
 
 ColumnStatistics(c::Column) = c.statistics
 
 Base.get!(col::Column) = get!(col.data.data, startindex(col):endindex(col))
 
-# only this method checks if we should load by column
-function PageBuffer(col::Column, a::Integer, b::Integer)
-    if col.data.fetch_by_column
-        w = get!(col)
-        PageBuffer(w, a - startindex(col) + 1, b - startindex(col) + 1)
-    else
-        PageBuffer(col.data.data, a, b)
-    end
-end
+PageBuffer(col::Column, a::Integer, b::Integer) = PageBuffer(col.data.data, a, b)
 
 
 """
@@ -1014,11 +1004,8 @@ Base.IteratorSize(::PageIterator) = Base.SizeUnknown()
 
 function Base.iterate(piter::PageIterator, (idx, k)=(startindex(piter), 1))
     idx ≥ endindex(piter) && return nothing
-    fio = if piter.col.data.fetch_by_column
-        CacheIO(piter.col.data.data, startindex(piter.col):endindex(piter.col), idx-1)
-    else
-        CacheIO(piter.col.data.data, idx-1)
-    end
+    fio = IOBuffer(piter.col.data.data)
+    seek(fio, idx-1)
     ph, δ = readthriftδ(fio, Meta.PageHeader)
     a = idx + δ
     b = a + pagelength(ph) - 1
@@ -1083,17 +1070,17 @@ data starts and this is only possible after reading the levels in the legacy for
 Since it will presumably never be possible to drop support for `DataPageHeader`, it will presumably
 never be possible to eliminate this frustration.
 """
-struct PageLoader{𝒯<:ParquetType,𝒮<:ParquetBitsType,ℱ,
+struct PageLoader{𝒯<:ParquetType,𝒮<:ParquetBitsType,
                   ℰ,ℋ<:PageHeader,𝒱<:AbstractVector{UInt8}}
-    column::Column{𝒯,𝒮,ℱ}
+    column::Column{𝒯,𝒮}
     page::Page{ℰ,ℋ}
     view::𝒱
     δ::RefValue{Int}
     n_non_null::RefValue{Int}
 
-    function PageLoader(col::Column{𝒯,𝒮,ℱ}, p::Page{ℰ,ℋ}) where {𝒯,𝒮,ℱ,ℰ,ℋ}
+    function PageLoader(col::Column{𝒯,𝒮}, p::Page{ℰ,ℋ}) where {𝒯,𝒮,ℰ,ℋ}
         v = decompressedpageview(col.data.decompressor, p)
-        new{𝒯,𝒮,ℱ,ℰ,ℋ,typeof(v)}(col, p, v, Ref(0), Ref(nvalues(p)))
+        new{𝒯,𝒮,ℰ,ℋ,typeof(v)}(col, p, v, Ref(0), Ref(nvalues(p)))
     end
 end
 

@@ -196,3 +196,22 @@ Base.@propagate_inbounds function Base.getindex(r::StringRefVector{>:Missing}, i
     @boundscheck checkbounds(r, i)
     @inbounds ismissing(r.data[i]) ? missing : convert(eltype(r), r.data[i])
 end
+
+
+"""
+    PageBuffer
+
+Represents a view into a byte buffer that guarantees the underlying data is a `Vector{UInt8}`.
+"""
+struct PageBuffer
+    v::Buffer
+    a::Int
+    b::Int
+end
+
+Base.view(pb::PageBuffer, δ::Integer=0) = view(pb.v, (pb.a + δ):pb.b)
+
+Base.firstindex(pb::PageBuffer) = pb.a
+Base.lastindex(pb::PageBuffer) = pb.b
+
+Base.length(pb::PageBuffer) = pb.b - pb.a + 1

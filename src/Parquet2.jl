@@ -7,7 +7,7 @@ Module for reading and writing binary data in the Apache
 module Parquet2
 
 using Transducers, Tables, Dates, UUIDs, Mmap, StaticArrays, AbstractTrees, DataAPI, FilePathsBase, TableOperations
-using BitIntegers, Thrift, LRUCache, FillArrays, OrderedCollections, DecFP, JSON3, LightBSON, WeakRefStrings
+using BitIntegers, Thrift, FillArrays, OrderedCollections, DecFP, JSON3, LightBSON, WeakRefStrings
 #compression codecs
 using Snappy, CodecZlib, CodecZstd, CodecLz4
 
@@ -25,6 +25,8 @@ using DataAPI: nrow, ncol
 # for debugging, not in dependencies
 #using Infiltrator
 
+# this is commonly used and I'd like it to be easy to swap out
+const Buffer = Vector{UInt8}
 
 const MAGIC = b"PAR1"
 const FOOTER_LENGTH = 4
@@ -37,7 +39,6 @@ import .Metadata; const Meta = Metadata
 include("arrays.jl")
 include("options.jl")
 include("utils.jl")
-include("caching.jl")
 include("compression.jl")
 include("table.jl")
 include("files.jl")
