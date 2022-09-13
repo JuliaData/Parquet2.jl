@@ -1,4 +1,4 @@
-using DataStructures
+using DataStructures, Infiltrator
 const ODict = OrderedDict
 #====================================================================================================
 DremelDemo:
@@ -46,75 +46,5 @@ example() = [ODict(:DocId=>10,
                   ),
             ]
 
-getel(v, i::Integer) = v[i]
-getel(v::ODict, i::Integer) = v[v.keys[i]]
 
-getelname(v, i::Integer) = nothing
-getelname(v::ODict, i::Integer) = v.keys[i]
-
-
-mutable struct Decoder{T}
-    obj::T
-    state::Int
-    name::Union{Symbol,Nothing}
-
-    Decoder(x, state::Integer=1, name::Union{Symbol,Nothing}=nothing) = new{typeof(x)}(x, state, name)
-end
-
-Base.length(dec::Decoder) = length(dec.obj)
-
-struct DecodeValue{T}
-    x::T
-    name::Union{Nothing,Symbol}
-
-    DecodeValue(x, name::Union{Symbol,Nothing}=nothing) = new{typeof(x)}(x, name)
-end
-
-function Base.get(dec::Decoder)
-    x = getel(dec.obj, dec.state)
-    name = getelname(dec.obj, dec.state)
-    if x isa Union{AbstractDict,AbstractArray}
-        Decoder(x, 1, name)
-    else
-        DecodeValue(x, name)
-    end
-end
-
-isdone(dec::Decoder) = dec.state > length(dec)
-
-function next!(dec::Decoder)
-    isdone(dec) && return nothing
-    o = get(dec)
-    dec.state += 1
-    o
-end
-
-reset!(dec::Decoder) = (dec.state = 1; nothing)
-
-
-mutable struct FieldWriter{T}
-    replevel::Int
-    deflevel::Int
-    output::Vector{T}
-end
-
-#FUCK: ok, think I understand how this is supposed to work...
-# the decoder needs to iterate over both bare values and values that are in arrays that are the
-# immediate child of the current object...
-# for example the decoder of Dict(:a=>1, :b=>[2,3,4]) should iterate through 1,2,3,4
-
-function disassemble(dec::Decoder, W::Union{Nothing,FieldWriter}=nothing, r::Integer=0;
-                     depth::Integer=0,
-                    )
-    ϕs = Set{Symbol}()
-    while !isdone(dec)
-        v = next!(dec)
-        if v isa Decoder
-            disassemble(v, nothing, r; depth=depth+1)
-        else
-            name = v.name
-            isnothing(name) && (name = dec.name)
-            @info("write value:", name, v.x, r, depth)
-        end
-    end
-end
+#FUCK: serialization was taking way more effort than it was worth, just do deserialization
