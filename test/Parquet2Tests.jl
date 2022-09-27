@@ -260,7 +260,9 @@ end
         table_compare(ds, tbl)
         @test Parquet2.metadata(ds) == file_metadata
         @test Parquet2.metadata(ds[1]["ints"]) == col_metadata_1
+        @test Parquet2.colmetadata(ds[1], :ints, "mac") ≡ nothing
         @test Parquet2.metadata(ds[1]["floats"]) == col_metadata_2
+        @test Parquet2.colmetadata(ds[1], :floats, "dennis") == "reynolds"
     end
 
     @testset "statistics" begin

@@ -20,7 +20,7 @@ using SentinelArrays: ChainedVector
 
 using Transducers: R_, inner, halve
 
-using DataAPI: nrow, ncol
+using DataAPI: nrow, ncol, metadata, colmetadata, metadatakeys, colmetadatakeys
 
 # for debugging, not in dependencies
 #using Infiltrator

@@ -295,15 +295,29 @@ end
     metadata(ds::Dataset)
 
 Get the auxiliary key-value metadata for the dataset.
+
+Note that `Dataset` does not support `DataAPI.colmetadata` because it contains one instance of each column
+per row group.  To access column metadata either call `metadata` on [`Column`](@ref) objects or
+`colmetadata` on [`RowGroup`](@ref) objects.
 """
-metadata(ds::Dataset) = ds.metadata
+DataAPI.metadata(ds::Dataset) = ds.metadata
 
 """
-    metadata(ds::Dataset, k::AbstractString, default=nothing)
+    metadata(ds::Dataset, k::AbstractString[, default]; style=false)
 
-Get the key `k` from the key-value metadata for the dataset, returning `default` if not present
+Get the key `k` from the key-value metadata for the dataset.  If `default` is provided it will be returned
+if `k` is not present.
 """
-metadata(ds::Dataset, k::AbstractString, default=nothing) = get(metadata(ds), k, default)
+function DataAPI.metadata(ds::Dataset, k::AbstractString; style::Bool=false)
+    o = metadata(ds)[k]
+    style ? (o, :default) : o
+end
+function DataAPI.metadata(ds::Dataset, k::AbstractString, default; style::Bool=false)
+    o = get(metadata(ds), k, default)
+    style ? (o, :default) : o
+end
+
+DataAPI.metadatakeys(ds::Dataset) = keys(metadata(ds))
 
 rowgroups(ds::Dataset) = ds.row_groups
 

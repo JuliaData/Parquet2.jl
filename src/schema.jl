@@ -910,14 +910,24 @@ end
 
 Get the key-value metadata for the column.
 """
-metadata(col::Column) = col.metadata
+DataAPI.metadata(col::Column) = col.metadata
 
 """
-    metadata(col::Column, k::AbstractString, default=nothing)
+    metadata(col::Column, k::AbstractString[, default]; style=false)
 
-Get the key `k` from the key-value metadata for column `col`, returning `default` if not present.
+Get the key `k` from the key-value metadata for column `col`.  If `default` is provided it will
+be returned if `k` is not present.
 """
-metadata(col::Column, k::AbstractString, default=nothing) = get(metadata(col), k, default)
+function DataAPI.metadata(col::Column, k::AbstractString; style::Bool=false)
+    o = metadata(col)[k]
+    style ? (o, :default) : o
+end
+function DataAPI.metadata(col::Column, k::AbstractString, default; style::Bool=false)
+    o = get(metadata(col), k, default)
+    style ? (o, :default) : o
+end
+
+DataAPI.metadatakeys(col::Column) = keys(metadata(col))
 
 function columndata(v::Buffer, mc::Meta.Column, elsize::Integer; read_opts::ReadOptions=ReadOptions())
     m = mc.meta_data
@@ -1291,3 +1301,25 @@ function Base.iterate(rg::RowGroup, n::Integer=1)
 end
 
 useparallel(rg::RowGroup) = _useparallel(rg.parallel_column_loading)
+
+# there are extra methods here due to ambiguities
+
+function DataAPI.colmetadata(rg::RowGroup, col::Int, k::AbstractString; style::Bool=false)
+    metadata(Column(rg, col), k; style)
+end
+function DataAPI.colmetadata(rg::RowGroup, col::Symbol, k::AbstractString; style::Bool=false)
+    colmetadata(rg, namelookup(rg.schema, string(col)), k; style)
+end
+
+function DataAPI.colmetadata(rg::RowGroup, col::Int, k::AbstractString, default; style::Bool=false)
+    metadata(Column(rg, col), k, default; style)
+end
+function DataAPI.colmetadata(rg::RowGroup, col::Symbol, k::AbstractString, default; style::Bool=false)
+    colmetadata(rg, namelookup(rg.schema, string(col)), k, default; style)
+end
+
+DataAPI.colmetadatakeys(rg::RowGroup, col::Union{Integer,Symbol}) = metadatakeys(Column(rg, _metadata_col_arg(col)))
+
+function DataAPI.colmetadatakeys(rg::RowGroup)
+    Tables.columnnames(rg) |> Map(n -> n=>Column(rg, col)) |> Filter(p -> !isempty(p[2])) |> Dict
+end
