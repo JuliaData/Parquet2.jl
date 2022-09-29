@@ -376,13 +376,13 @@ function _loaddeflevels!(co::AbstractColumnLoader, pl::PageLoader, v::AbstractVe
         return nothing
     end
     # figure out whether nbytes is stored in the buffer
-    ν, δ = if pl.page.header.nbytesdef > 0
-        pl.page.header.nbytesdef, 0
+    (ν, δ) = if pl.page.header.nbytesdef > 0
+        (pl.page.header.nbytesdef, 0)
     else
-        nothing, 4  # in this case 4 is from reading nbytes
+        (nothing, 4)  # in this case 4 is from reading nbytes
     end
     hi = HybridIterator{UInt32}(v, 1, bitwidth(m), n, ν)
-    _, n_null = _loaddeflevels!(co.values, colstartindex(pl), hi)
+    (_, n_null) = _loaddeflevels!(co.values, colstartindex(pl), hi)
     pl.δ[] += hi.nbytes + δ
     pl.n_non_null[] = n - n_null
     nothing
@@ -400,8 +400,11 @@ end
 
 function _loadrefs!(co::AbstractColumnLoader, pl::PageLoader, v::AbstractVector=view(pl))
     n = pl.n_non_null[]
-    w, δ = leb128decode(UInt32, v, 1)
+    (w, δ) = leb128decode(UInt32, v, 1)
     w = Int(w)
+    if w > 32
+        error("invalid bit width for dictionary encoding ($w); parquet buffer may be corrupted")
+    end
     pl.δ[] += δ - 1
     hi = HybridIterator{UInt32}(v, δ, w, n, length(v)-δ)
     _loadbits_refs!(co, colstartindex(pl), nvalues(pl), hi)
@@ -431,6 +434,9 @@ column loader output.
 """
 function load!(co::AbstractColumnLoader, pl::PageLoader)
     reset!(pl)
+    let enc = encoding(pl)
+        enc ∈ unsupported_encodings() && error("Parquet2.jl does not yet support $enc binary encoding")
+    end
     init!(co, pl)
     _checkreplevels(pl)
     _loaddeflevels!(co, pl)

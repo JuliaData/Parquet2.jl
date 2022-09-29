@@ -259,9 +259,9 @@ end
 
 HybridState(hi::HybridIterator) = HybridState(0, hi.k₀)
 
-# this is a little scary
-Base.eltype(hi::HybridIterator{𝒯,𝒱,𝒲}) where {𝒯,𝒱,𝒲} = HybridRun{𝒯,𝒲}
 Base.IteratorSize(::Type{<:HybridIterator}) = Base.SizeUnknown()
+
+# note that this relies on union splitting for efficiency which is a little scary
 
 function Base.iterate(hi::HybridIterator{𝒯}, s::HybridState=HybridState(hi)) where {𝒯}
     s.λ ≥ hi.ℓ && return nothing

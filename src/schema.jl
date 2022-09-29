@@ -635,7 +635,8 @@ end
 
 function DictionaryPageHeader(h::Meta.DictionaryPageHeader)
     DictionaryPageHeader(h.num_values, Symbol(lowercase(enumstr(Meta.Encoding, h.encoding))),
-                         thriftget(h, :is_sorted, false))
+                         thriftget(h, :is_sorted, false),
+                        )
 end
 
 function pageheader(h::Meta.PageHeader, k::Integer=1)
@@ -698,6 +699,13 @@ end
 Base.view(p::Page, δ::Integer=0) = view(p.buffer, δ)
 
 """
+    unsupported_encodings()
+
+A list of binary encodings according to their names in the thrift schema that Parquet2.jl does not yet support.
+"""
+unsupported_encodings() = (:delta_binary_packed, :delta_length_byte_array, :delta_byte_array, :byte_stream_split)
+
+"""
     decompressedpageview
 
 Creates the view of page data handling decompression appropriately.  If
@@ -711,8 +719,9 @@ extra allocations by concatenating the levels.
 """
 function decompressedpageview(𝒻, p::Page, v::AbstractVector=view(p))
     if p.header isa DataPageHeader && p.header.nbytesdef ≥ 0
-        # seems doesn't compress in this case
-        encoding(p) == :rle_dictionary && return v
+        if encoding(p) == :rle_dictionary
+            return p.header.iscompressed ? 𝒻(v) : v
+        end
         k = p.header.nbytesrep
         reps = view(v, 1:k)
         k′ = p.header.nbytesdef
