@@ -1327,8 +1327,7 @@ function DataAPI.colmetadata(rg::RowGroup, col::Symbol, k::AbstractString, defau
     colmetadata(rg, namelookup(rg.schema, string(col)), k, default; style)
 end
 
-DataAPI.colmetadatakeys(rg::RowGroup, col::Union{Integer,Symbol}) = metadatakeys(Column(rg, _metadata_col_arg(col)))
-
-function DataAPI.colmetadatakeys(rg::RowGroup)
-    Tables.columnnames(rg) |> Map(n -> n=>Column(rg, col)) |> Filter(p -> !isempty(p[2])) |> Dict
+function DataAPI.colmetadatakeys(rg::RowGroup, col::Union{Integer,Symbol})
+    metadatakeys(Column(rg, namelookup(rg.schema, col isa Symbol ? string(col) : col)))
 end
+
