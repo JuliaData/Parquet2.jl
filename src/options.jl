@@ -205,6 +205,7 @@ options are documented in [`FileWriter`](@ref)
 struct WriteOptions <: OptionSet
     # file options
     metadata::Dict{String,Any}
+    propagate_table_metadata::Bool
 
     # column options
     npages::ColumnOption{Int}
@@ -213,16 +214,19 @@ struct WriteOptions <: OptionSet
     compute_statistics::ColumnOption{Bool}
     json_columns::ColumnOption{Bool}
     bson_columns::ColumnOption{Bool}
+    propagate_col_metadata::ColumnOption{Bool}
 end
 
 function WriteOptions(;kw...)
     validatekeywords(WriteOptions, kw)
     WriteOptions(get(kw, :metadata, Dict()),
+                 get(kw, :propagate_table_metadata, true),
                  fromkw(ColumnOption, kw, :npages, 1),
                  fromkw(ColumnOption, kw, :compression_codec, :snappy),
                  fromkw(ColumnOption, kw, :column_metadata, Dict{String,Any}()),
                  fromkw(ColumnOption, kw, :compute_statistics, false),
                  fromkw(ColumnOption, kw, :json_columns, false),
                  fromkw(ColumnOption, kw, :bson_columns, false),
+                 fromkw(ColumnOption, kw, :propagate_col_metadata, true),
                 )
 end

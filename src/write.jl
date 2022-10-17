@@ -16,7 +16,7 @@ _thrift_repetition_type(hasnulls::Bool) = hasnulls ? 1 : 0
 
 function Meta.KeyValue(p::Pair)
     o = Meta.KeyValue(;key=p[1])
-    (isnothing(p[2]) || ismissing(p[2])) || (o.value = p[2])
+    (isnothing(p[2]) || ismissing(p[2])) || (o.value = string(p[2]))
     o
 end
 
@@ -642,6 +642,11 @@ FileWriter(path; kw...)
 The following arguments are relevant for the entire file:
 - `metadata` (`Dict()`): Additional metadata to append at file-level.  Must provide an `AbstractDict`, the
     keys and values must both be strings.  This can be accessed from a written file with [`Parquet2.metadata`](@ref).
+- `propagate_table_metadata` (`true`): Whether to propagate table metadata provided by the DataAPI.jl metadata interface
+    for tables written to this file.  If `true` and multiple tables are written, the metadata will be merged.
+    If this is undesirable users should set this to `false` and set via `metadata` instead.
+    The `metadata` argument above will be merged with table metadata (with metadata from the option taking
+    precedence).
 
 The following arguments apply to specific columns and can be provided as a single value, `NamedTuple`, `AbstractDict`
 or `ColumnOption`.  See [`ColumnOption`](@ref) for details.
@@ -660,6 +665,9 @@ or `ColumnOption`.  See [`ColumnOption`](@ref) for details.
     will be JSON encoded regardless of the value of this argument.
 - `bson_columns` (`false`): Columns which should be BSON encoded.  By default, columns which need special encoding
     are JSON encoding, so they must be specified here to force them to be BSON.
+- `propagate_col_metadata` (`true`): Whether to propagate column metadata provided by the DataAPI.jl metadata
+    interface.  Metadata set with the `column_metadata` argument will be merged with this with the former taking
+    precedence.
 
 ## Examples
 ```julia
@@ -731,6 +739,12 @@ function _written_coltype_func(opts::WriteOptions, name::AbstractString, t::Unio
     end
 end
 
+function _get_col_metadata(tbl, i::Integer)
+    DataAPI.colmetadatasupport(typeof(tbl)).read || return Dict{String,Any}()
+    ks = colmetadatakeys(tbl, i)
+    Dict{String,Any}(string(k)=>string(colmetadata(tbl, i, k)) for k ∈ ks)
+end
+
 """
     writetable!(fw::FileWriter, tbl)
 
@@ -743,6 +757,7 @@ parquet file.  It is recommended that users use either [`writefile`](@ref), [`wr
 function writetable!(fw::FileWriter, tbl)
     isfinalized(fw) && error("cannot write additional tables; file is already finalized")
 
+    tblorig = tbl
     tbl = Tables.Columns(Tables.columns(tbl))
     _validate_table(tbl)
 
@@ -763,6 +778,11 @@ function writetable!(fw::FileWriter, tbl)
     for (i, (name, type)) ∈ enumerate(zip(sch.names, sch.types))
         name = string(name)
         v = tbl[Symbol(name)]
+        meta = if evaloption(fw.options, :propagate_col_metadata, name, type)
+            _get_col_metadata(tblorig, i)
+        else
+            Dict{String,Any}()
+        end
         t = _written_coltype_func(fw.options, name, type)(v)
 
         # note whether column has missings; we use the type because may be future values
@@ -774,7 +794,7 @@ function writetable!(fw::FileWriter, tbl)
         cw = ColumnWriter(name, v, t;
                           compression_codec=evaloption(fw.options, :compression_codec, name, type),
                           npages=evaloption(fw.options, :npages, name, type),
-                          metadata=evaloption(fw.options, :column_metadata, name, type),
+                          metadata=merge!(meta, evaloption(fw.options, :column_metadata, name, type)),
                           compute_statistics=evaloption(fw.options, :compute_statistics, name, type),
                          )
         write(fw.io, cw)
@@ -789,19 +809,30 @@ function writetable!(fw::FileWriter, tbl)
 end
 
 """
-    finalize!(fw::FileWriter)
+    finalize!(fw::FileWriter, extra_meta=Dict{String,String}())
 
 Write the closing metadata to a parquet file.  No further data can be written after this.
 
 It should not be necessary to call this externally, see [`writeiterable!`](@ref) and [`writefile!`](@ref).
+
+`extra_meta` is additional metadata (as a `Dict`) which is not already part of `fw` (for cases where it is
+not known when `fw` is created).
 """
-function finalize!(fw::FileWriter)
+function finalize!(fw::FileWriter; extra_meta::AbstractDict=Dict{String,String}())
     isfinalized(fw) && error("file is already finalized; cannot be finalized again")
-    fw.meta = Meta.FileMetaData(fw.types, fw.nulls, fw.nrows, fw.row_groups; metadata=fw.options[:metadata])
+    fw.meta = Meta.FileMetaData(fw.types, fw.nulls, fw.nrows, fw.row_groups;
+                                metadata=merge!(extra_meta, fw.options[:metadata]),
+                               )
     ml = writethrift(fw.io, fw.meta)
     write(fw.io, Int32(ml))
     write(fw.io, MAGIC)
     fw
+end
+
+function _get_table_metadata(tbl)
+    DataAPI.metadatasupport(typeof(tbl)).read || return Dict{String,Any}()
+    ks = metadatakeys(tbl)
+    Dict{String,Any}(string(k)=>string(metadata(tbl, k)) for k ∈ ks)
 end
 
 """
@@ -811,10 +842,12 @@ Write each table returned by the iterable over Tables.jl compatible tables `tbls
 file.  The file will then be finalized so that no further data can be written to it.
 """
 function writeiterable!(fw::FileWriter, tbls)
+    meta = Dict{String,String}()
     for stbl ∈ tbls
+        fw.options.propagate_table_metadata && merge!(meta, _get_table_metadata(stbl))
         writetable!(fw, stbl)
     end
-    finalize!(fw)
+    finalize!(fw; extra_meta=meta)
 end
 
 """
