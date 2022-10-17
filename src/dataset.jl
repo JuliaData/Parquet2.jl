@@ -292,6 +292,7 @@ function readmeta(v::Buffer; check::Bool=true)
 end
 
 DataAPI.metadatasupport(::Type{<:Dataset}) = (read=true, write=false)
+DataAPI.colmetadatasupport(::Type{<:Dataset}) = (read=true, write=false)
 
 """
     metadata(ds::Dataset)
@@ -341,7 +342,12 @@ end
 
 function DataAPI.colmetadatakeys(ds::Dataset, col::Union{Integer,Symbol})
     _metadata_check_nrgs(ds)
-    metadatakeys(ds[1], col)
+    colmetadatakeys(ds[1], col)
+end
+
+function DataAPI.colmetadatakeys(ds::Dataset)
+    _metadata_check_nrgs(ds)
+    colmetadatakeys(ds[1])
 end
 
 rowgroups(ds::Dataset) = ds.row_groups

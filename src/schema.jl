@@ -1333,3 +1333,6 @@ function DataAPI.colmetadatakeys(rg::RowGroup, col::Union{Integer,Symbol})
     metadatakeys(Column(rg, namelookup(rg.schema, col isa Symbol ? string(col) : col)))
 end
 
+function DataAPI.colmetadatakeys(rg::RowGroup)
+    names(rg) |> Map(Symbol) |> Map(col -> col=>colmetadatakeys(rg, col)) |> OrderedDict
+end
