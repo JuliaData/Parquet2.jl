@@ -219,7 +219,7 @@ function WriteOptions(;kw...)
     validatekeywords(WriteOptions, kw)
     WriteOptions(get(kw, :metadata, Dict()),
                  fromkw(ColumnOption, kw, :npages, 1),
-                 fromkw(ColumnOption, kw, :compression_codec, :uncompressed),
+                 fromkw(ColumnOption, kw, :compression_codec, :snappy),
                  fromkw(ColumnOption, kw, :column_metadata, Dict{String,Any}()),
                  fromkw(ColumnOption, kw, :compute_statistics, false),
                  fromkw(ColumnOption, kw, :json_columns, false),
