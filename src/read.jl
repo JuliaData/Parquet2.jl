@@ -8,7 +8,7 @@ const ByteArrayView = SubArray{UInt8,1,Vector{UInt8},Tuple{UnitRange{Int64}},tru
 Provided the parquet encoded value `x` convert it to the Julia object appropriate for the parquet type `pt`.
 """
 convertvalue(::ParquetType, ::Missing) = missing
-convertvalue(pt::ParquetType, x) where {𝒯} = convert(juliatype(pt), x)
+convertvalue(pt::ParquetType, x) = convert(juliatype(pt), x)
 convertvalue(::ParqString, x::AbstractVector{UInt8}) = String(x)
 # one needs to be careful here because String steals data
 convertvalue(::ParqString, x::Vector{UInt8}) = String(x)

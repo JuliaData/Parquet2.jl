@@ -263,6 +263,8 @@ end
         @test Parquet2.colmetadata(ds[1], :ints, "mac") ≡ nothing
         @test Parquet2.metadata(ds[1]["floats"]) == col_metadata_2
         @test Parquet2.colmetadata(ds[1], :floats, "dennis") == "reynolds"
+        @test Parquet2.colmetadata(ds, :ints, "mac") ≡ nothing
+        @test Parquet2.colmetadata(ds, :floats, "dennis") == "reynolds"
     end
 
     @testset "statistics" begin

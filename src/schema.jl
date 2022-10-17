@@ -1313,6 +1313,8 @@ useparallel(rg::RowGroup) = _useparallel(rg.parallel_column_loading)
 
 # there are extra methods here due to ambiguities
 
+DataAPI.metadatasupport(::Type{<:RowGroup}) = (read=true, write=false)
+
 function DataAPI.colmetadata(rg::RowGroup, col::Int, k::AbstractString; style::Bool=false)
     metadata(Column(rg, col), k; style)
 end

@@ -99,7 +99,7 @@ function encodedtype(t::ParquetLogicalType)
 end
 
 # this method is very convenient for simplifying the below
-function Meta.SchemaElement(name::AbstractString, t::ParquetType, hasnulls::Bool=false; kw...) where {ℬ}
+function Meta.SchemaElement(name::AbstractString, t::ParquetType, hasnulls::Bool=false; kw...)
     Meta.SchemaElement(;name, _type=thrift_base_type(encodedtype(t)),
                        repetition_type=_thrift_repetition_type(hasnulls), kw...)
 end

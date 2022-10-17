@@ -291,6 +291,8 @@ function readmeta(v::Buffer; check::Bool=true)
     m
 end
 
+DataAPI.metadatasupport(::Type{<:Dataset}) = (read=true, write=false)
+
 """
     metadata(ds::Dataset)
 
@@ -319,6 +321,29 @@ end
 
 DataAPI.metadatakeys(ds::Dataset) = keys(metadata(ds))
 
+function _metadata_check_nrgs(ds::Dataset)
+    if length(ds) ≠ 1
+        throw(ArgumentError("column metadata is ambiguous for datasets with > 1 row group.\n"*
+                            "access these via RowGroup instead"
+                           )
+             )
+    end
+end
+
+function DataAPI.colmetadata(ds::Dataset, col::Union{Int,Symbol}, k::AbstractString; style::Bool=false)
+    _metadata_check_nrgs(ds)
+    colmetadata(ds[1], col, k; style)
+end
+function DataAPI.colmetadata(ds::Dataset, col::Union{Int,Symbol}, k::AbstractString, default; style::Bool=false)
+    _metadata_check_nrgs(ds)
+    colmetadata(ds[1], col, k, default; style)
+end
+
+function DataAPI.colmetadatakeys(ds::Dataset, col::Union{Integer,Symbol})
+    _metadata_check_nrgs(ds)
+    metadatakeys(ds[1], col)
+end
+
 rowgroups(ds::Dataset) = ds.row_groups
 
 nrowgroups(ds::Dataset) = length(ds.row_groups)
@@ -335,7 +360,7 @@ Base.close(ds::Dataset) = close(ds.file_manager)
 
 function Base.iterate(ds::Dataset, n::Integer=1)
     n > nrowgroups(ds) && return nothing
-    RowGroup(ds, n), n+1
+    (RowGroup(ds, n), n+1)
 end
 
 Column(ds::Dataset, r::Integer, c::Union{Integer,AbstractString}) = Column(RowGroup(ds, r), c)
