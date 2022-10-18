@@ -322,31 +322,22 @@ end
 
 DataAPI.metadatakeys(ds::Dataset) = keys(metadata(ds))
 
-function _metadata_check_nrgs(ds::Dataset)
-    if length(ds) ≠ 1
-        throw(ArgumentError("column metadata is ambiguous for datasets with > 1 row group.\n"*
-                            "access these via RowGroup instead"
-                           )
-             )
-    end
-end
-
 function DataAPI.colmetadata(ds::Dataset, col::Union{Int,Symbol}, k::AbstractString; style::Bool=false)
-    _metadata_check_nrgs(ds)
+    length(ds) ≠ 1 && return ()
     colmetadata(ds[1], col, k; style)
 end
 function DataAPI.colmetadata(ds::Dataset, col::Union{Int,Symbol}, k::AbstractString, default; style::Bool=false)
-    _metadata_check_nrgs(ds)
+    length(ds) ≠ 1 && return ()
     colmetadata(ds[1], col, k, default; style)
 end
 
 function DataAPI.colmetadatakeys(ds::Dataset, col::Union{Integer,Symbol})
-    _metadata_check_nrgs(ds)
+    length(ds) ≠ 1 && return ()
     colmetadatakeys(ds[1], col)
 end
 
 function DataAPI.colmetadatakeys(ds::Dataset)
-    _metadata_check_nrgs(ds)
+    length(ds) ≠ 1 && return ()
     colmetadatakeys(ds[1])
 end
 
