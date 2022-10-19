@@ -323,11 +323,11 @@ end
 DataAPI.metadatakeys(ds::Dataset) = keys(metadata(ds))
 
 function DataAPI.colmetadata(ds::Dataset, col::Union{Int,Symbol}, k::AbstractString; style::Bool=false)
-    length(ds) ≠ 1 && return ()
+    length(ds) ≠ 1 && throw(KeyError(k))
     colmetadata(ds[1], col, k; style)
 end
 function DataAPI.colmetadata(ds::Dataset, col::Union{Int,Symbol}, k::AbstractString, default; style::Bool=false)
-    length(ds) ≠ 1 && return ()
+    length(ds) ≠ 1 && throw(KeyError(k))
     colmetadata(ds[1], col, k, default; style)
 end
 
