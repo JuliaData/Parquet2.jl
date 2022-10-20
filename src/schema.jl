@@ -914,6 +914,8 @@ function initial_page_offset(c::Meta.Column)
     o
 end
 
+DataAPI.metadatasupport(::Type{<:Column}) = (read=true, write=false)
+
 """
     metadata(col::Column)
 
