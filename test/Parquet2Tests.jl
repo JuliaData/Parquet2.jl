@@ -176,6 +176,23 @@ end
         end
     end
 
+    @testset "extra_compression_codecs" begin
+        tbl = standard_test_table()
+        #WARN: something incredibly fishy is happening here, works for some files but not others
+        #@testset "lz4_raw" begin
+        #    v = writefile(Vector{UInt8}, tbl; compression_codec=:lz4_raw)
+        #    table_compare(Dataset(v), tbl)
+        #end
+        @testset "gzip" begin
+            v = writefile(Vector{UInt8}, tbl; compression_codec=:gzip)
+            table_compare(Dataset(v), tbl)
+        end
+        @testset "uncompressed" begin
+            v = writefile(Vector{UInt8}, tbl; compression_codec=:uncompressed)
+            table_compare(Dataset(v), tbl)
+        end
+    end
+
     @testset "extra_types" begin
         tbl = (dates=Date(1997,1,1) .+ Day.(1:5),
                times=Time(0) .+ Minute.(1:5),

@@ -38,7 +38,12 @@ getdecompressor(::Val{:gzip}) = v -> transcode(GzipDecompressor, Vector(v))
 getcompressor(::Val{:zstd}) = v -> transcode(ZstdCompressor, Vector(v))
 getdecompressor(::Val{:zstd}) = v -> transcode(ZstdDecompressor, Vector(v))
 
-getcompressor(::Val{:lz4_raw}) = v -> transcode(LZ4FastCompressor, Vector(v))
+#WARN: writing with lz4 has some bizarre issue where it works in some cases but not others... must
+#be a more complicated format... this is disabled for now to prevent people from writing corrupt files
+function getcompressor(::Val{:lz4_raw}) 
+    #lz4_compress ∘ Vector
+    x -> throw(ArgumentError("lz4 compression not yet implemented"))
+end
 getdecompressor(::Val{:lz4_raw}) = lz4_decompress ∘ Vector
 
 #  NOTE at least *some* implementations (fastparquet) treat these both the same, although it will
