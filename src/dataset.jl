@@ -295,7 +295,7 @@ DataAPI.metadatasupport(::Type{<:Dataset}) = (read=true, write=false)
 DataAPI.colmetadatasupport(::Type{<:Dataset}) = (read=true, write=false)
 
 """
-    metadata(ds::Dataset)
+    metadata(ds::Dataset; style=false)
 
 Get the auxiliary key-value metadata for the dataset.
 
@@ -303,7 +303,7 @@ Note that `Dataset` does not support `DataAPI.colmetadata` because it contains o
 per row group.  To access column metadata either call `metadata` on [`Column`](@ref) objects or
 `colmetadata` on [`RowGroup`](@ref) objects.
 """
-DataAPI.metadata(ds::Dataset) = ds.metadata
+DataAPI.metadata(ds::Dataset; style::Bool=false) = ds.metadata
 
 """
     metadata(ds::Dataset, k::AbstractString[, default]; style=false)
@@ -322,12 +322,17 @@ end
 
 DataAPI.metadatakeys(ds::Dataset) = keys(metadata(ds))
 
+function DataAPI.colmetadata(ds::Dataset, col::Union{Int,Symbol}; style::Bool=false)
+    length(ds) ≠ 1 && throw(ArgumentError("dataset column metadata is ambiguous"))
+    colmetadata(ds[1], col, k; style)
+end
+
 function DataAPI.colmetadata(ds::Dataset, col::Union{Int,Symbol}, k::AbstractString; style::Bool=false)
     length(ds) ≠ 1 && throw(KeyError(k))
     colmetadata(ds[1], col, k; style)
 end
 function DataAPI.colmetadata(ds::Dataset, col::Union{Int,Symbol}, k::AbstractString, default; style::Bool=false)
-    length(ds) ≠ 1 && throw(KeyError(k))
+    length(ds) ≠ 1 && return default
     colmetadata(ds[1], col, k, default; style)
 end
 

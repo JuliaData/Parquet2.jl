@@ -917,11 +917,11 @@ end
 DataAPI.metadatasupport(::Type{<:Column}) = (read=true, write=false)
 
 """
-    metadata(col::Column)
+    metadata(col::Column; style=false)
 
 Get the key-value metadata for the column.
 """
-DataAPI.metadata(col::Column) = col.metadata
+DataAPI.metadata(col::Column; style::Bool=false) = col.metadata
 
 """
     metadata(col::Column, k::AbstractString[, default]; style=false)
@@ -1317,18 +1317,17 @@ useparallel(rg::RowGroup) = _useparallel(rg.parallel_column_loading)
 
 DataAPI.colmetadatasupport(::Type{<:RowGroup}) = (read=true, write=false)
 
-function DataAPI.colmetadata(rg::RowGroup, col::Int, k::AbstractString; style::Bool=false)
-    metadata(Column(rg, col), k; style)
-end
-function DataAPI.colmetadata(rg::RowGroup, col::Symbol, k::AbstractString; style::Bool=false)
-    colmetadata(rg, namelookup(rg.schema, string(col)), k; style)
+DataAPI.colmetadata(rg::RowGroup, col::Int; style::Bool=false) = metadata(Column(rg, col); style)
+function DataAPI.colmetadata(rg::RowGroup, col::Symbol; style::Bool=false) 
+    colmetadata(rg, namelookup(rg.schema, string(col)); style)
 end
 
-function DataAPI.colmetadata(rg::RowGroup, col::Int, k::AbstractString, default; style::Bool=false)
-    metadata(Column(rg, col), k, default; style)
+function DataAPI.colmetadata(rg::RowGroup, col::Union{Int,Symbol}, k::AbstractString; style::Bool=false)
+    colmetadata(rg, col; style)[k]
 end
-function DataAPI.colmetadata(rg::RowGroup, col::Symbol, k::AbstractString, default; style::Bool=false)
-    colmetadata(rg, namelookup(rg.schema, string(col)), k, default; style)
+
+function DataAPI.colmetadata(rg::RowGroup, col::Union{Int,Symbol}, k::AbstractString, default; style::Bool=false)
+    get(colmetadata(rg, col; style), k, default)
 end
 
 function DataAPI.colmetadatakeys(rg::RowGroup, col::Union{Integer,Symbol})

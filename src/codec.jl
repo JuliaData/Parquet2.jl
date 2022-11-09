@@ -87,8 +87,10 @@ end
 
 Compute the width in bits needed to encode integer `n`, truncating leading zeros.  For example, `1` has a width of `1`,
 `3` has a width of `2`, `8` has a width of `4`, et cetera.
+
+The minimum value this returns for positive inputs is `1` for safety reasons.
 """
-bitwidth(n::Integer) = ceil(Int, log(2, n+1))
+bitwidth(n::Integer) = max(1, ceil(Int, log(2, n+1)))
 
 """
     bytewidth(n::Integer)
@@ -261,7 +263,8 @@ HybridState(hi::HybridIterator) = HybridState(0, hi.k₀)
 
 Base.IteratorSize(::Type{<:HybridIterator}) = Base.SizeUnknown()
 
-# note that this relies on union splitting for efficiency which is a little scary
+# WARN: this relies on union splitting for efficiency which is a little scary
+# need to change this so you don't have to worry about it
 
 function Base.iterate(hi::HybridIterator{𝒯}, s::HybridState=HybridState(hi)) where {𝒯}
     s.λ ≥ hi.ℓ && return nothing

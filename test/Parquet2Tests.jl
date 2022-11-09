@@ -247,6 +247,13 @@ end
         buf = writefile(Vector{UInt8}, tbl)
         ds = Dataset(buf, lazy_dictionary=true)
         @test Parquet2.load(ds[1][1]) ≐ v
+
+        # ensure no disaster happens when we dictionary encode with only a single ref value
+        v = [1,1,1]
+        tbl = (A=Parquet2.PooledVector([1], UInt32[0,0,0]),)
+        buf = writefile(Vector{UInt8}, tbl)
+        ds = Dataset(buf)
+        @test Parquet2.load(ds[1][1]) ≐ v
     end
 
     @testset "filemove" begin
