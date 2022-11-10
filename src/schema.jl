@@ -921,7 +921,8 @@ DataAPI.metadatasupport(::Type{<:Column}) = (read=true, write=false)
 
 Get the key-value metadata for the column.
 """
-DataAPI.metadata(col::Column; style::Bool=false) = col.metadata
+DataAPI.metadata(col::Column; style::Bool=false) =
+    style ? Dict(k => (v, :default) for (k, v) in col.metadata) : col.metadata
 
 """
     metadata(col::Column, k::AbstractString[, default]; style=false)
