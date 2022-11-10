@@ -303,8 +303,9 @@ Note that `Dataset` does not support `DataAPI.colmetadata` because it contains o
 per row group.  To access column metadata either call `metadata` on [`Column`](@ref) objects or
 `colmetadata` on [`RowGroup`](@ref) objects.
 """
-DataAPI.metadata(ds::Dataset; style::Bool=false) =
-    style ? Dict(k => (v, :default) for (k, v) in ds.metadata) : ds.metadata
+function DataAPI.metadata(ds::Dataset; style::Bool=false)
+    style ? Dict(k=>(v, :default) for (k, v) in ds.metadata) : ds.metadata
+end
 
 """
     metadata(ds::Dataset, k::AbstractString[, default]; style=false)
