@@ -175,7 +175,7 @@ df = ds |> Parquet2.select(:col3, :col4) |> DataFrame
 Files can be written with [`Parquet2.writefile`](@ref).  Tables being written must satisfy [the
 Tables.jl interface](https://tables.juliadata.org/stable/) (most Julia-ecosystem tables such as
 `DataFrame`s already do this).  They can be written to any filesystem which can be written to with
-the `FilePatshBase` interface.
+the `FilePathsBase` interface.
 
 For example
 ```julia
