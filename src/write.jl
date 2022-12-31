@@ -143,7 +143,7 @@ function Meta.SchemaElement(name::AbstractString, t::ParqFixedByteArray{N}, hasn
 end
 
 function Meta.SchemaElement(name::AbstractString, t::ParqDecimal, hasnulls::Bool=false)
-    Meta.SchemaElement(name, t, hasnulls; type_length=sizeof(bt),
+    Meta.SchemaElement(name, t, hasnulls; type_length=8sizeof(juliatype(t)),
                        logicalType=Meta.DecimalType(scale=-t.scale, precision=t.precision))
 end
 
