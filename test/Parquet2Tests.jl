@@ -176,6 +176,12 @@ end
         end
     end
 
+    @testset "decimal" begin
+        tbl = (A=[Dec64(0.1), missing, Dec64(0.002), Dec64(0.3), Dec64(0.04)],)
+        v = writefile(Vector{UInt8}, tbl)
+        table_compare(Dataset(v), tbl)
+    end
+
     @testset "extra_compression_codecs" begin
         tbl = standard_test_table()
         #WARN: something incredibly fishy is happening here, works for some files but not others

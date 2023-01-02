@@ -415,6 +415,12 @@ encodevalue(::ParquetType, ::ParqUInt16, x) = UInt32(x)
 encodevalue(::ParquetType, ::ParqInt8, x) = Int32(x)
 encodevalue(::ParquetType, ::ParqInt16, x) = Int32(x)
 
+function encodevalue(pt::ParqDecimal, bt::ParquetBitsType, x::DecFP.DecimalFloatingPoint)
+    jt = juliatype(bt)
+    (a, b, c) = sigexp(x)
+    a * 10^(c - pt.scale) * b
+end
+
 """
     writebitsplain(io, t::ParquetType, s::ParquetBitsType, x)
 
@@ -467,6 +473,17 @@ function Base.write(io::IO, pw::PageWriter)
 end
 
 default_determine_type(v::AbstractVector) = parqtype(eltype(v))
+default_determine_type(v::AbstractVector{Missing}) = parqtype(Missing)
+
+_dec_determine_scale(v::AbstractVector)  = v |> Filter(!ismissing) |> Map(x -> sigexp(x)[3]) |> minimum
+_dec_determine_scale(v::AbstractVector{Missing}) = 1
+
+function default_determine_type(v::AbstractVector{<:Union{Missing,DecFP.DecimalFloatingPoint}})
+    parqtype(DecFP.DecimalFloatingPoint,
+             decimal_scale=_dec_determine_scale(v),
+             decimal_precision=-_dec_determine_scale(v),
+            )
+end
 #====================================================================================================
 \end{PageWriter}
 ====================================================================================================#
