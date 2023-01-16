@@ -147,6 +147,11 @@ end
         @test nt.floats ≐ tbl.floats
         @test nt.ints ≐ tbl.ints
     end
+
+    @testset "pyarrow_dec128" begin
+        tbl = (rate=Dec64.([0.8275, 0.5104, 0.3421, 0.9132, 0.4081]),)
+        table_compare(testload(:pyarrow_dec128), tbl)
+    end
 end
 
 @testset "write" begin
