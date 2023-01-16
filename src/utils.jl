@@ -180,8 +180,8 @@ Compute a 64 bit integer by concatenating the bits in `v`.
 function concat_integer(v::AbstractVector)
     length(v) > 8 && (v = @view v[(end-7):end])
     o = Int64(0)
-    for (i, x) ∈ enumerate(v)
-        x = Int64(x)
+    for (idx, i) ∈ zip(length(v):-1:1, 1:length(v))
+        x = Int64(v[idx]) << (8*(i-1))
         o = o | x
     end
     o
