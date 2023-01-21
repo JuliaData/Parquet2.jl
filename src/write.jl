@@ -404,7 +404,7 @@ Encode the value `x` as a `t` using encoding type `s` as dictated by the parquet
 """
 encodevalue(::ParquetType, ::ParquetBitsType, x) = x
 encodevalue(::ParqString, ::ParqByteArray, x) = codeunits(x)
-encodevalue(pdt::ParqDateTime, ::ParqInt64, x::DateTime) = floor(Int, datetime2unix(x) * 10^(-pdt.exponent))
+encodevalue(pdt::ParqDateTime, ::ParqInt64, x::DateTime)  = floor(Int, datetime2unix(x) * 10^(-pdt.exponent))
 encodevalue(pd::ParqDate, ::ParqInt32, x::Date) = Int32(Dates.value(x - Date(1970,1,1)))
 encodevalue(pt::ParqTime, ::ParqInt64, x::Time) = Int64(Dates.value(x - Time(0)))
 encodevalue(::ParqJSON, ::ParqByteArray, x) = JSON3.write(x)

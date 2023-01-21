@@ -182,7 +182,7 @@ juliatype(::ParqDateTime)::Type{DateTime} = DateTime
 
 ParqDateTime(t::Meta.TimestampType) = ParqDateTime(_parq_timetype_exponent(t))
 
-Dates.DateTime(pdt::ParqDateTime, x) = unix2datetime(fld(x, 10^(-pdt.exponent)))
+Dates.DateTime(pdt::ParqDateTime, x) = unix2datetime(x*10.0^pdt.exponent)
 
 function Dates.DateTime(pdt::ParqDateTime, x::UInt96)
     a, b = decompose(x)
