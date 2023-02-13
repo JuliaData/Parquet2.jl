@@ -48,5 +48,6 @@ include("codec.jl")
 include("read.jl")
 include("write.jl")
 include("show.jl")
+include("precompile.jl")
 
 end
