@@ -16,7 +16,7 @@ function rand_missing(rng::AbstractRNG, v::AbstractVector)
 end
 
 function standard_test_table(N::Integer=500)
-    a, b = divrem(N,3)
+    (a, b) = divrem(N,3)
     tbl = (floats=collect(range(0.0, 1.0, length=N)),
            floats_missing=replace!(collect(Union{Missing,Float64}, 1.0:float(N)), 2.0=>missing),
            ints=collect(1:N),
