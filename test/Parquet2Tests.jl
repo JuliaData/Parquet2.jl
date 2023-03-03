@@ -337,6 +337,13 @@ end
         @test tbl′.A == tbl.A
         @test tbl′.B == tbl.B
     end
+
+    # want better de-init stuff in the future
+    @testset "deinit" begin
+        ds = testload(:extra_types_fastparquet)
+        cols = Tables.columns(ds)  # ensure data is read in
+        @test isnothing(close(ds))  # just testing to ensure no crash
+    end
 end
 
 

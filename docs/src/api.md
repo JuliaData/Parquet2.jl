@@ -29,6 +29,7 @@ Column
 load
 metadata
 writeiterable!
+close(::Dataset)
 ```
 
 ## Schema and Introspection

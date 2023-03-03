@@ -360,7 +360,17 @@ Base.length(ds::Dataset) = nrowgroups(ds)
 
 Base.getindex(ds::Dataset, n::Integer) = RowGroup(ds, n)
 
-Base.close(ds::Dataset) = close(ds.file_manager)
+"""
+    close(ds::Dataset)
+
+Close the `Dataset`, deleting all file buffers and row groups and freeing the memory.  If the buffers are
+memory-mapped, this will free associated file handles.  Note that memory and handles are only freed once
+garbage collection is executed (can be forced with `GC.gc()`).
+"""
+function Base.close(ds::Dataset) 
+    empty!(ds.row_groups)
+    close(ds.file_manager)
+end
 
 function Base.iterate(ds::Dataset, n::Integer=1)
     n > nrowgroups(ds) && return nothing
