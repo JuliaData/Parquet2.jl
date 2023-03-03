@@ -76,10 +76,10 @@ function filelist(fm::FileManager)
     fm.main_meta_only ? ps : [fm.main_path; ps]
 end
 
-# handle closing in cases where file handles are opened
-function Base.close(fm::FileManager)
-    close(fm.main.fetcher)
-    values(fm.aux) |> Filter(!isnothing) |> Map(v -> v.fetcher) |> Map(close) |> foldxl(right)
+# we don't keep file handles but this removes buffer references
+function Base.close(fm::FileManager) 
+    isempty(fm.aux) || keys(fm.aux) |> Map(k -> fm.aux[k] = nothing) |> foldxl(right)
+    nothing
 end
 
 """
