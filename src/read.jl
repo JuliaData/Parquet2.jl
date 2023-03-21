@@ -9,6 +9,18 @@ Provided the parquet encoded value `x` convert it to the Julia object appropriat
 """
 convertvalue(::ParquetType, ::Missing) = missing
 convertvalue(pt::ParquetType, x) = convert(juliatype(pt), x)
+# this is a work-around of a bizarre issue caused by the fact that parquet declares its fundamental
+# types to be signed ints.  If you don't use reinterpret on e.g. typemax(UInt64), it will error
+# this is obviously not an ideal solution, I think the only real alternative is to change it so that
+# within Parquet2 the bitstypes are UInt by default.  This is not a trivial change
+function convertvalue(pt::ParquetBitsType, x) 
+    jt = juliatype(pt)
+    if sizeof(jt) == sizeof(x)
+        reinterpret(jt, x)
+    else
+        convert(jt, x)
+    end
+end
 convertvalue(::ParqString, x::AbstractVector{UInt8}) = String(x)
 # one needs to be careful here because String steals data
 convertvalue(::ParqString, x::Vector{UInt8}) = String(x)
