@@ -108,8 +108,8 @@ Base.IndexStyle(::Type{<:PooledVector}) = IndexLinear()
 DataAPI.refarray(v::PooledVector) = replace(v.refs, missing=>typemax(UInt32))
 DataAPI.refpool(v::PooledVector) = UInt32.(0:(length(v.pool)-1)) .=> v.pool
 function DataAPI.refpool(v::PooledVector{>:Missing})
-    pool = convert(Vector{Union{Missing,eltype(v.pool)}}, v.pool |> skipmissing |> collect)
-    o = UInt32.(0:(length(pool)-1)) .=> pool
+    pool = v.pool |> skipmissing |> collect
+    o = convert(Vector{Pair{UInt32,Union{eltype(pool),Missing}}}, UInt32.(0:(length(pool)-1)) .=> pool)
     push!(o, typemax(UInt32)=>missing)
     o
 end
