@@ -105,9 +105,17 @@ Base.size(v::PooledVector) = size(v.refs)
 
 Base.IndexStyle(::Type{<:PooledVector}) = IndexLinear()
 
+"""
+    DataAPI.refarray(v::PooledVector)::Vector{UInt64}
+
+Return the array of integer references for a parquet dictionary encoding.
+This does *not*, in general, correspond to the representation used internally by
+parquet.
+"""
 function DataAPI.refarray(v::PooledVector) 
-    o = Vector{UInt32}(undef, length(v.refs))
-    k = eltype(v) >: Missing ? 1 : 0 |> UInt32
+    # we deliberately use UInt64 so that we never run out of integers
+    o = Vector{UInt64}(undef, length(v.refs))
+    k = UInt64(eltype(v) >: Missing)
     for j ∈ 1:length(o)
         # v.refs is 0 indexed, so we shift by 2 to leave room for null
         o[j] = ismissing(v.refs[j]) ? k : v.refs[j]+k+1
