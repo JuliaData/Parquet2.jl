@@ -348,6 +348,8 @@ end
     @testset "PooledVector" begin
         v = Parquet2.PooledVector([1, 2, 3, 4], [missing, 0, 1, 2, 3])
         @test v ≐ [missing, 1, 2, 3, 4]
+        @test Parquet2.DataAPI.refpool(v) ≐ [missing,1,2,3,4]
+        @test Parquet2.DataAPI.refarray(v) == 1:5
     end
 end
 
