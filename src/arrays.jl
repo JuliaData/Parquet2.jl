@@ -107,13 +107,10 @@ Base.IndexStyle(::Type{<:PooledVector}) = IndexLinear()
 
 function DataAPI.refarray(v::PooledVector) 
     # we deliberately use UInt64 so that we never run out of integers
-    o = Vector{UInt64}(undef, length(v.refs))
     k = UInt64(eltype(v) >: Missing)
-    for j ∈ 1:length(o)
-        # v.refs is 0 indexed, so we shift by 2 to leave room for null
-        o[j] = ismissing(v.refs[j]) ? k : v.refs[j]+k+1
+    BroadcastVector(1:length(v.refs)) do j
+        ismissing(v.refs[j]) ? k : UInt64(v.refs[j]+k+1)
     end
-    o
 end
 DataAPI.refpool(v::PooledVector) = v.pool
 function DataAPI.refpool(v::PooledVector{>:Missing})
