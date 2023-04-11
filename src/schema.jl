@@ -713,25 +713,23 @@ Creates the view of page data handling decompression appropriately.  If
 are not compressed.  For the old data page format, this simply decompresses
 the entire buffer.  Note that this can allocate if decompression is needed,
 else it is just a view.
-
-**TODO:** This is currently inefficient for `DataPageHeaderV2` as it causes
-extra allocations by concatenating the levels.
 """
 function decompressedpageview(𝒻, p::Page, v::AbstractVector=view(p))
+    io = IOBuffer()
     if p.header isa DataPageHeader && p.header.nbytesdef ≥ 0
         if encoding(p) == :rle_dictionary
             return p.header.iscompressed ? 𝒻(v) : v
         end
         k = p.header.nbytesrep
-        reps = view(v, 1:k)
+        k > 0 && write(io, view(v, 1:k))
         k′ = p.header.nbytesdef
         defs = view(v, (k+1):(k+k′))
+        isempty(defs) || write(io, defs)
         k += k′ + 1
         v = view(v, k:lastindex(v))
-        [reps; defs; 𝒻(v)]
-    else
-        𝒻(v)
     end
+    write(io, 𝒻(v))
+    take!(io)
 end
 
 
