@@ -727,7 +727,7 @@ function decompressedpageview(𝒻, p::Page, v::AbstractVector=view(p))
         k += k′ + 1
         v = view(v, k:lastindex(v))
     end
-    write(io, 𝒻(v))
+    write(io, 𝒻(v)::Vector{UInt8})
     take!(io)
 end
 
@@ -1304,6 +1304,9 @@ function Base.getindex(rg::RowGroup, n::Integer)
     end
 end
 Base.getindex(rg::RowGroup, n::AbstractString) = rg[NameIndex(rg)[Int, n]]
+
+Base.IteratorEltype() = HasEltype()
+Base.eltype(rg::RowGroup) = Column
 
 function Base.iterate(rg::RowGroup, n::Integer=1)
     n > length(rg) && return nothing
