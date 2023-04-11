@@ -711,8 +711,7 @@ unsupported_encodings() = (:delta_binary_packed, :delta_length_byte_array, :delt
 Creates the view of page data handling decompression appropriately.  If
 `DataPageHeaderV2` this must be handled carefully since the levels bytes
 are not compressed.  For the old data page format, this simply decompresses
-the entire buffer.  Note that this can allocate if decompression is needed,
-else it is just a view.
+the entire buffer.
 """
 function decompressedpageview(𝒻, p::Page, v::AbstractVector=view(p))
     io = IOBuffer()
@@ -1308,7 +1307,7 @@ Base.getindex(rg::RowGroup, n::AbstractString) = rg[NameIndex(rg)[Int, n]]
 
 function Base.iterate(rg::RowGroup, n::Integer=1)
     n > length(rg) && return nothing
-    rg[n]; n+1
+    (rg[n], n+1)
 end
 
 useparallel(rg::RowGroup) = _useparallel(rg.parallel_column_loading)
