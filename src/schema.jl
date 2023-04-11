@@ -727,7 +727,7 @@ function decompressedpageview(𝒻, p::Page, v::AbstractVector=view(p))
         k += k′ + 1
         v = view(v, k:lastindex(v))
     end
-    write(io, 𝒻(v)::Vector{UInt8})
+    write(io, 𝒻(v))
     take!(io)
 end
 
