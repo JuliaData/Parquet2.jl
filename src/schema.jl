@@ -711,27 +711,24 @@ unsupported_encodings() = (:delta_binary_packed, :delta_length_byte_array, :delt
 Creates the view of page data handling decompression appropriately.  If
 `DataPageHeaderV2` this must be handled carefully since the levels bytes
 are not compressed.  For the old data page format, this simply decompresses
-the entire buffer.  Note that this can allocate if decompression is needed,
-else it is just a view.
-
-**TODO:** This is currently inefficient for `DataPageHeaderV2` as it causes
-extra allocations by concatenating the levels.
+the entire buffer.
 """
 function decompressedpageview(𝒻, p::Page, v::AbstractVector=view(p))
+    io = IOBuffer()
     if p.header isa DataPageHeader && p.header.nbytesdef ≥ 0
         if encoding(p) == :rle_dictionary
             return p.header.iscompressed ? 𝒻(v) : v
         end
         k = p.header.nbytesrep
-        reps = view(v, 1:k)
+        k > 0 && write(io, view(v, 1:k))
         k′ = p.header.nbytesdef
         defs = view(v, (k+1):(k+k′))
+        isempty(defs) || write(io, defs)
         k += k′ + 1
         v = view(v, k:lastindex(v))
-        [reps; defs; 𝒻(v)]
-    else
-        𝒻(v)
     end
+    write(io, 𝒻(v))
+    take!(io)
 end
 
 
@@ -1308,9 +1305,12 @@ function Base.getindex(rg::RowGroup, n::Integer)
 end
 Base.getindex(rg::RowGroup, n::AbstractString) = rg[NameIndex(rg)[Int, n]]
 
+Base.IteratorEltype() = HasEltype()
+Base.eltype(rg::RowGroup) = Column
+
 function Base.iterate(rg::RowGroup, n::Integer=1)
     n > length(rg) && return nothing
-    rg[n]; n+1
+    (rg[n], n+1)
 end
 
 useparallel(rg::RowGroup) = _useparallel(rg.parallel_column_loading)
