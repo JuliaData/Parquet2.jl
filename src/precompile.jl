@@ -1,6 +1,6 @@
 import PrecompileTools
 
-PrecompileTools.@precompile_all_calls begin
+PrecompileTools.@compile_workload begin
     N = 20
     (a, b) = divrem(N,3)
     tbl = (floats=collect(range(0.0, 1.0, length=N)),
