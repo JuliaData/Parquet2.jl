@@ -35,7 +35,7 @@ function Base.show(io::IO, ::MIME"text/plain", c::Column)
     print(io, typeof(c), " ")
     printstyled(io, sprint(show, name(c)), color=:yellow)
     isnothing(nbytes(c)) || show_nbytes(io, nbytes(c))
-    if !isnothing(c.data) && c.data.compression_codec ≠ :uncompressed
+    if !isnothing(c.data) && c.data.compression_codec ≠ Meta.UNCOMPRESSED
         print(io, " ($(c.data.compression_codec) compressed) ")
     end
     printstyled(io, " (", nvalues(c), " rows)", color=:green)

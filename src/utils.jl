@@ -32,59 +32,10 @@ end
 
 Unbelievably, this is not already a function made available by Thrift.jl.
 """
-thriftget(x, s::Symbol, d) = hasproperty(x, s) ? getproperty(x, s) : d
-
-"""
-    thriftenum(t, v)
-
-Gets the thrift enum type `t` for value `v` as an all lowercase `Symbol`.
-"""
-thriftenum(t, v) = Symbol(lowercase(enumstr(t, v)))
-
-"""
-    thriftgetenum(t, x, s, d)
-
-Get the thrift enum field `s` of type `t` from `x` with `d` as the default.
-
-`d` can be either an integer, in which case it will be used as the enum numerical value,
-or a `Symbol`, in which case it will be used as the returned `Symbol` value.
-"""
-thriftgetenum(t, x, s, d::Integer) = thriftenum(t, thriftget(x, s, Int32(d)))
-function thriftgetenum(t, x, s, d::Symbol)
-    hasproperty(x, s) || return d
-    thriftenum(t, getproperty(x, s))
+function thriftget(x, s, d)
+    o = getfield(x, s)
+    isnothing(o) ? d : o
 end
-
-"""
-    thriftshow([io=stdout,] x)
-
-Display a thrift object.
-"""
-function thriftshow(io::IO, x)
-    print(io, typeof(x), "(")
-    for ϕ ∈ propertynames(x)
-        v = thriftget(x, ϕ, nothing)
-        isnothing(v) && continue
-        print(io, "\n\t")
-        print(io, ϕ, " => ")
-        if v isa Thrift.TMsg
-            print(io, typeof(v), "(…)")
-        elseif v isa AbstractVector{<:Thrift.TMsg}
-            print(io, "[", eltype(v), "(…)", ", ...]")
-        else
-            show(io, v)
-        end
-    end
-    print(io, "\n)")
-end
-thriftshow(x) = thriftshow(stdout, x)
-
-"""
-    thriftenumcode(t, s::Symbol)
-
-Get the integer code corresponding to member `s` of thrift enum type `t`.
-"""
-thriftenumcode(t, s::Symbol) = getproperty(t, Symbol(uppercase(string(s))))
 
 """
     unpack_thrift_metadata(obj)
@@ -115,54 +66,16 @@ Converts to `𝒯`, unless `nothing`, in which case return `nothing`.  Useful fo
 convertnothing(::Type{𝒯}, x) where {𝒯} = convert(𝒯, x)
 convertnothing(::Type, ::Nothing) = nothing
 
-function readthrift(v::AbstractVector{UInt8}, ::Type{𝒯}) where {𝒯}
-    try
-        read(TCompactProtocol(TMemoryTransport(v)), 𝒯)
-    catch e
-        @error("error encountered reading Thrift metadata for parquet. May indicate a corrupt file")
-        rethrow(e)
-    end
-end
-function readthrift(io::IO, ::Type{𝒯}) where {𝒯}
-    try
-        read(TCompactProtocol(TFileTransport(io)), 𝒯)
-    catch e
-        @error("error encountered reading Thrift metadata for parquet. May indicate a corrupt file")
-        rethrow(e)
-    end
-end
-
-function readthrift(io::IO, ::Type{𝒯}, i::Integer) where {𝒯}
-    fixedpos(io) do o
-        seek(o, i-1)
-        readthrift(o, 𝒯)
-    end
-end
-readthrift(v::AbstractVector{UInt8}, ::Type{𝒯}, i::Integer) where {𝒯} = readthrift(IOBuffer(v), 𝒯, i-1)
-
 """
     readthriftδ(io, 𝒯)
 
 Read the thrift typte `𝒯` returning `o, δ` where `o` is the object read and `δ` is the number of bytes read.
 """
-function readthriftδ(io::IO, ::Type{𝒯}) where {𝒯}
+function readthriftδ(io, ::Type{T}) where {T}
     n = position(io)
-    o = read(TCompactProtocol(TFileTransport(io)), 𝒯)
+    o = read(CompactProtocol(io), T)
     δ = position(io) - n
-    o, δ
-end
-readthriftδ(v::AbstractVector{UInt8}, ::Type{𝒯}) where {𝒯} = readthriftδ(IOBuffer(v), 𝒯)
-
-"""
-    writethrift(io, x)
-
-Write the thrift object `x` to the `io`.
-"""
-function writethrift(io::IO, x)
-    # Thrift.jl does not even define write properly so we have to do this
-    p = position(io)
-    write(TCompactProtocol(TFileTransport(io)), x)
-    position(io) - p
+    (o, δ)
 end
 
 """

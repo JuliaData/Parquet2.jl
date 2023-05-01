@@ -297,10 +297,10 @@ function parqtype(t::Type;
     end
 end
 
-# seriously, WTF
 function _thrift_extract_from_union(u)
-    for ϕ ∈ propertynames(u)
-        hasproperty(u, ϕ) && return getproperty(u, ϕ)
+    for j ∈ 1:nfields(u)
+        ϕ = getfield(u, j)
+        isnothing(ϕ) || return ϕ
     end
 end
 
@@ -312,8 +312,8 @@ The possible types are described in the parquet specification
 [here](https://github.com/apache/parquet-format/blob/master/Encodings.md#plain-plain--0).
 """
 function parqbasetype(s::Meta.SchemaElement)
-    hasproperty(s, :_type) || return ParqTree()
-    parqbasetype(s._type, thriftget(s, :type_length, 0))
+    isnothing(s.type) && return ParqTree()
+    parqbasetype(s.type, thriftget(s, :type_length, 0))
 end
 parqbasetype(t::Integer, pt::ParquetType) = parqbasetype(t, valuesize(pt))
 function parqbasetype(t::Integer, ℓ::Integer=0)
@@ -340,7 +340,7 @@ end
 
 function _legacy_parqtype(s::Meta.SchemaElement)
     # if it doesn't have the field, the type is considered known but we default to the base type
-    hasproperty(s, :converted_type) || return parqbasetype(s)
+    isnothing(s.converted_type) && return parqbasetype(s)
     t = s.converted_type
     if t == 0
         ParqString()
@@ -401,10 +401,10 @@ of the parquet specification.
 """
 function parqtype(s::Meta.SchemaElement;
                   support_legacy::Bool=true)
-    if support_legacy && thriftget(s, :_type, -1) == 3
+    if support_legacy && thriftget(s, :type, -1) == 3
         return ParqDateTime(nothing)
     end
-    hasproperty(s, :logicalType) || return _legacy_parqtype(s)
+    isnothing(s.logicalType) && return _legacy_parqtype(s)
     t = _thrift_extract_from_union(s.logicalType)
     if t isa Meta.IntType
         ParqInt(t)
@@ -474,10 +474,11 @@ SchemaNode(t::ParquetTable, name::AbstractString) = root_schema_node(t)[[name]]
 function SchemaNode(s::Meta.SchemaElement, children::OrderedDict=OrderedDict{<:AbstractString,<:SchemaNode}();
                     support_legacy::Bool=true)
     fid = thriftget(s, :field_id, nothing)
-    rtype = thriftgetenum(Meta.FieldRepetitionType, s, :repetition_type, :required)
+    rtype = s.repetition_type
+    isnothing(rtype) && (rtype = Meta.REQUIRED)
     elsize = thriftget(s, :type_length, 0)
-    hasnulls = rtype ≠ :required
-    isrepeated = rtype == :repeated
+    hasnulls = rtype ≠ Meta.REQUIRED
+    isrepeated = rtype == Meta.REPEATED
     t = parqtype(s; support_legacy)
     lkp = Dict{String,Int}(n=>i for (i, n) ∈ enumerate(keys(children)))
     SchemaNode{typeof(t)}(s.name, t, children, lkp, fid, elsize, hasnulls, isrepeated)
@@ -492,7 +493,7 @@ juliamissingtype(s::SchemaNode) = s.hasnulls ? Union{Missing,juliatype(s)} : jul
 function SchemaNode(ss::AbstractVector{<:Meta.SchemaElement}, i::Integer=1;
                     support_legacy::Bool=true)
     s = ss[i]
-    cidx = hasproperty(s, :num_children) ? [i+j for j ∈ 1:s.num_children] : []
+    cidx = isnothing(s.num_children) ? Int[] : Int[i+j for j ∈ 1:s.num_children]
     SchemaNode(s, OrderedDict(ss[j].name=>SchemaNode(ss, j; support_legacy) for j ∈ cidx);
                support_legacy)
 end
@@ -604,19 +605,18 @@ struct DataPageHeader <: PageHeader
     nmissing::Union{Nothing,Int}
     startidx::Int  # index of first value in this page in the column
     nrows::Int
-    encoding::Symbol
+    encoding::Meta.Encoding
     iscompressed::Bool
     nbytesdef::Int  # < 0 if not provided
     nbytesrep::Int  # < 0 if not provided
 end
 
 function DataPageHeader(h::Meta.DataPageHeader, k::Integer=1)
-    DataPageHeader(h.num_values, nothing, k, h.num_values,
-                   Symbol(lowercase(enumstr(Meta.Encoding, h.encoding))), false, -1, -1)
+    DataPageHeader(h.num_values, nothing, k, h.num_values, h.encoding, false, -1, -1)
 end
 
 function DataPageHeader(h::Meta.DataPageHeaderV2, k::Integer=1)
-    DataPageHeader(h.num_values, h.num_nulls, k, h.num_rows, Symbol(lowercase(enumstr(Meta.Encoding, h.encoding))),
+    DataPageHeader(h.num_values, h.num_nulls, k, h.num_rows, h.encoding,
                    thriftget(h, :is_compressed, true), h.definition_levels_byte_length,
                    h.repetition_levels_byte_length,
                   )
@@ -634,20 +634,18 @@ struct DictionaryPageHeader <: PageHeader
 end
 
 function DictionaryPageHeader(h::Meta.DictionaryPageHeader)
-    DictionaryPageHeader(h.num_values, Symbol(lowercase(enumstr(Meta.Encoding, h.encoding))),
-                         thriftget(h, :is_sorted, false),
-                        )
+    DictionaryPageHeader(h.num_values, h.encoding, thriftget(h, :is_sorted, false))
 end
 
 function pageheader(h::Meta.PageHeader, k::Integer=1)
-    t = h._type
-    if t == 0
+    t = h.type
+    if t == Meta.DATA_PAGE
         DataPageHeader(h.data_page_header, k)
-    elseif t == 1
+    elseif t == Meta.INDEX_PAGE
         IndexPageHeader(h.index_page_header)
-    elseif t == 2
+    elseif t == Meta.DICTIONARY_PAGE
         DictionaryPageHeader(h.dictionary_page_header)
-    elseif t == 3
+    elseif t == Meta.DATA_PAGE_V2
         DataPageHeader(h.data_page_header_v2, k)
     else
         error("unknown page type $t")
@@ -680,11 +678,11 @@ nbytes(p::Page) = p.ℓ
 
 nvalues(p::Page)::Int = Int(p.header.n)
 
-encoding(p::Page)::Symbol = encoding(p.header)
+encoding(p::Page) = encoding(p.header)
 
 isdictpool(p::Page) = p.header isa DictionaryPageHeader
 
-isdictencoded(p::Page) = encoding(p) ∈ (:plain_dictionary, :rle_dictionary)
+isdictencoded(p::Page) = encoding(p) ∈ (Meta.PLAIN_DICTIONARY, Meta.RLE_DICTIONARY)
 
 isdictrefs(p::Page) = !isdictpool(p) && isdictencoded(p)
 
@@ -703,7 +701,9 @@ Base.view(p::Page, δ::Integer=0) = view(p.buffer, δ)
 
 A list of binary encodings according to their names in the thrift schema that Parquet2.jl does not yet support.
 """
-unsupported_encodings() = (:delta_binary_packed, :delta_length_byte_array, :delta_byte_array, :byte_stream_split)
+unsupported_encodings() = (Meta.DELTA_BINARY_PACKED, Meta.DELTA_LENGTH_BYTE_ARRAY, Meta.DELTA_BYTE_ARRAY,
+                           Meta.BYTE_STREAM_SPLIT
+                          )
 
 """
     decompressedpageview
@@ -716,7 +716,7 @@ the entire buffer.
 function decompressedpageview(𝒻, p::Page, v::AbstractVector=view(p))
     io = IOBuffer()
     if p.header isa DataPageHeader && p.header.nbytesdef ≥ 0
-        if encoding(p) == :rle_dictionary
+        if encoding(p) == Meta.RLE_DICTIONARY
             return p.header.iscompressed ? 𝒻(v) : v
         end
         k = p.header.nbytesrep
@@ -743,14 +743,14 @@ struct ColumnData{𝒮<:ParquetBitsType}
     dict_page_offset::Union{Int,Nothing}
     encodings::Vector{Symbol}
     pages::Vector{Page}
-    compression_codec::Symbol
+    compression_codec::Meta.CompressionCodec
     decompressor::Function
     compressor::Function
 end
 
 parqbasetype(cdat::ColumnData) = cdat.basetype
 
-iscompressed(cdat::ColumnData) = cdat.compression_codec ≠ :uncompressed
+iscompressed(cdat::ColumnData) = cdat.compression_codec ≠ Meta.UNCOMPRESSED
 
 """
     Column
@@ -878,7 +878,7 @@ iscompressed(col::Column) = iscompressed(col.data)
 
 Get a list of all encodings used in the column.
 """
-encodings(col::Column) = isnothing(col.data) ? Symbol[] : col.data.encodings
+encodings(col::Column) = isnothing(col.data) ? Meta.Encoding[] : col.data.encodings
 
 """
     hasdictencoding(col::Column)
@@ -886,7 +886,7 @@ encodings(col::Column) = isnothing(col.data) ? Symbol[] : col.data.encodings
 Returns `true` if *any* of the pages in the column use dictionary encoding, else false.  This is used
 to determine whether the column needs to allocate the dictionary pool.
 """
-hasdictencoding(col::Column) = any(enc -> enc ∈ (:rle_dictionary, :plain_dictionary), encodings(col))
+hasdictencoding(col::Column) = any(enc -> enc ∈ (Meta.RLE_DICTIONARY, Meta.PLAIN_DICTIONARY), encodings(col))
 
 """
     isdictencoded(col::Column)
@@ -906,8 +906,8 @@ maxdeflevel(col::Column) = maxdeflevel(col.schema, col.schema_path)
 function initial_page_offset(c::Meta.Column)
     m = c.meta_data
     o = m.data_page_offset
-    hasproperty(m, :index_page_offset) && (o = min(o, m.index_page_offset))
-    hasproperty(m, :dictionary_page_offset) && (o = min(o, m.dictionary_page_offset))
+    isnothing(m.index_page_offset) || (o = min(o, m.index_page_offset))
+    isnothing(m.dictionary_page_offset) || (o = min(o, m.dictionary_page_offset))
     o
 end
 
@@ -953,7 +953,7 @@ function columndata(v::Buffer, mc::Meta.Column, elsize::Integer; read_opts::Read
                           thriftget(mc, :dict_page_offset, nothing),
                           encs,
                           Page[],
-                          getcodecname(m.codec), dcmp, cmp
+                          m.codec, dcmp, cmp
                          )
 end
 columndata(::Buffer, ::Nothing, ::Integer; kw...) = nothing
@@ -1026,7 +1026,7 @@ function Base.iterate(piter::PageIterator, (idx, k)=(startindex(piter), 1))
     idx ≥ endindex(piter) && return nothing
     fio = IOBuffer(piter.col.data.data)
     seek(fio, idx-1)
-    ph, δ = readthriftδ(fio, Meta.PageHeader)
+    (ph, δ) = readthriftδ(fio, Meta.PageHeader)
     a = idx + δ
     b = a + pagelength(ph) - 1
     p = Page(ph, PageBuffer(piter.col, a, b), k)
@@ -1256,7 +1256,7 @@ function RowGroup(fm::FileManager, r::SchemaNode, rg::Meta.RowGroup,
                   current_file::AbstractPath=Path(),
                   parallel_column_loading::Union{Nothing,Bool}=nothing,
                  )
-    idx = hasproperty(rg, :file_offset) ? rg.file_offset+1 : nothing
+    idx = isnothing(rg.file_offset) ? nothing : rg.file_offset+1
     coldict = Dict(c.meta_data.path_in_schema=>c for c ∈ rg.columns)
     nvals = rg.num_rows
     cols = children(r) |> Map(name) |> Map() do nm
