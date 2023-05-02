@@ -250,7 +250,7 @@ function Meta.Statistics(t::ParquetType, s::ParquetBitsType, v::AbstractVector; 
                    )
 end
 
-function Meta.DataPageHeaderV2(v::AbstractVector, enc::Symbol;
+function Meta.DataPageHeaderV2(v::AbstractVector, enc::Meta.Encoding;
                                is_compressed::Bool=false,
                                nbytes_def_levels::Integer=0,
                                nbytes_rep_levels::Integer=0,
@@ -259,7 +259,7 @@ function Meta.DataPageHeaderV2(v::AbstractVector, enc::Symbol;
     Meta.DataPageHeaderV2(;num_values=length(v),
                           num_nulls=n_nulls,
                           num_rows=length(v),  # is this right??
-                          encoding=thriftenumcode(Meta.Encoding, enc),
+                          encoding=enc,
                           definition_levels_byte_length=nbytes_def_levels,
                           repetition_levels_byte_length=nbytes_rep_levels,
                           is_compressed,

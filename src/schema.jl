@@ -315,23 +315,23 @@ function parqbasetype(s::Meta.SchemaElement)
     isnothing(s.type) && return ParqTree()
     parqbasetype(s.type, thriftget(s, :type_length, 0))
 end
-parqbasetype(t::Integer, pt::ParquetType) = parqbasetype(t, valuesize(pt))
-function parqbasetype(t::Integer, ℓ::Integer=0)
-    if t == 0
+parqbasetype(t::Meta.BitsType, pt::ParquetType) = parqbasetype(t, valuesize(pt))
+function parqbasetype(t::Meta.BitsType, ℓ::Integer=0)
+    if t == Meta.BOOLEAN
         ParqBool()
-    elseif t == 1
+    elseif t == Meta.INT32
         ParqInt32()
-    elseif t == 2
+    elseif t == Meta.INT64
         ParqInt64()
-    elseif t == 3
+    elseif t == Meta.INT96
         ParqInt96()
-    elseif t == 4
+    elseif t == Meta.FLOAT
         ParqFloat32()
-    elseif t == 5
+    elseif t == Meta.DOUBLE
         ParqFloat64()
-    elseif t == 6
+    elseif t == Meta.BYTE_ARRAY
         ParqByteArray()
-    elseif t == 7
+    elseif t == Meta.FIXED_LEN_BYTE_ARRAY
         ParqFixedByteArray{ℓ}()
     else
         error("schema has invalid bits type $t, this may indicate a corrupt schema")
@@ -741,7 +741,7 @@ struct ColumnData{𝒮<:ParquetBitsType}
     data_page_offset::Int
     index_page_offset::Union{Int,Nothing}
     dict_page_offset::Union{Int,Nothing}
-    encodings::Vector{Symbol}
+    encodings::Vector{Meta.Encoding}
     pages::Vector{Page}
     compression_codec::Meta.CompressionCodec
     decompressor::Function
@@ -941,17 +941,16 @@ DataAPI.metadatakeys(col::Column) = keys(metadata(col))
 
 function columndata(v::Buffer, mc::Meta.Column, elsize::Integer; read_opts::ReadOptions=ReadOptions())
     m = mc.meta_data
-    s = parqbasetype(m._type, elsize)
+    s = parqbasetype(m.type, elsize)
     cmp = getcompressor(m.codec)
     dcmp = getdecompressor(m.codec)
-    encs = map(enc -> thriftenum(Meta.Encoding, enc), m.encodings)
     ColumnData{typeof(s)}(s, v, initial_page_offset(mc)+1,
                           m.total_uncompressed_size,
                           m.total_compressed_size,
                           m.data_page_offset,
-                          thriftget(mc, :index_page_offset, nothing),
-                          thriftget(mc, :dict_page_offset, nothing),
-                          encs,
+                          thriftget(m, :index_page_offset, nothing),
+                          thriftget(m, :dictionary_page_offset, nothing),
+                          m.encodings,
                           Page[],
                           m.codec, dcmp, cmp
                          )
