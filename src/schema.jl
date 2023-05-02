@@ -629,7 +629,7 @@ Header for pages storing dictionary reference values.
 """
 struct DictionaryPageHeader <: PageHeader
     n::Int
-    encoding::Symbol
+    encoding::Meta.Encoding
     issorted::Bool
 end
 
