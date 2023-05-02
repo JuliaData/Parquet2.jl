@@ -1,8 +1,5 @@
 import PrecompileTools
 
-#WARN: removed for now while I work on fixing
-
-#=
 PrecompileTools.@compile_workload begin
     N = 20
     (a, b) = divrem(N,3)
@@ -25,4 +22,3 @@ PrecompileTools.@compile_workload begin
     ds = Dataset(v)
     df = Tables.columntable(ds)
 end
-=#

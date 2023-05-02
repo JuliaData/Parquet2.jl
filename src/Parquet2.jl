@@ -24,7 +24,7 @@ using Transducers: R_, inner, halve
 using DataAPI: nrow, ncol, metadata, colmetadata, metadatakeys, colmetadatakeys
 
 # for debugging, not in dependencies
-using Infiltrator
+#using Infiltrator
 
 # this is commonly used and I'd like it to be easy to swap out
 const Buffer = Vector{UInt8}

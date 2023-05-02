@@ -566,11 +566,10 @@ function Base.write(io::IO, cw::ColumnWriter)
                              total_uncompressed_size=cw.nuncompressed,
                              total_compressed_size=cw.nwritten,
                              data_page_offset=p₀,
+                             # leave metadata field null unless provided dict is non-empty
                              key_value_metadata=(isempty(cw.metadata) ? nothing : pack_thrift_metadata(cw.metadata)),
                              statistics=stats,
                             )
-    # leave metadata field null unless provided dict is non-empty
-    isempty(cw.metadata) || (md.key_value_metadata = pack_thrift_metadata(cw.metadata))
     o = Meta.Column(;file_offset=p₀, meta_data=md,
                     file_path=(isempty(cw.file_path) ? nothing : cw.file_path),
                    )

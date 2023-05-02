@@ -13,6 +13,9 @@ function getcompressor(c::Meta.CompressionCodec)
         v -> transcode(GzipCompressor, Vector(v))
     elseif c == Meta.ZSTD
         v -> transcode(ZstdCompressor, Vector(v))
+    elseif c == Meta.LZ4_RAW
+        # we don't currently support but this allows loading as empty col
+        v -> throw(ArgumentError("lz4 compression codec not yet implemented"))
     else
         throw(ArgumentError("compression codec $c is unsupported"))
     end
@@ -33,6 +36,8 @@ function getdecompressor(c::Meta.CompressionCodec)
         v -> transcode(GzipDecompressor, Vector(v))
     elseif c == Meta.ZSTD
         v -> transcode(ZstdDecompressor, Vector(v))
+    elseif c == Meta.LZ4_RAW
+        lz4_decompress ∘ Vector
     else
         throw(ArgumentError("compression codec $c is unsupported"))
     end
@@ -46,8 +51,16 @@ function _compression_codec(s::Symbol)
         Meta.SNAPPY
     elseif s == :gzip
         Meta.GZIP
+    elseif s == :lzo
+        Meta.LZO
+    elseif s == :brotli
+        Meta.BROTLI
+    elseif s == :lz4
+        Meta.LZ4
     elseif s == :zstd
         Meta.ZSTD
+    elseif s == :lz4_raw
+        Meta.LZ4_RAW
     else
         throw(ArgumentError("invalid or unsupported compression codec $s"))
     end

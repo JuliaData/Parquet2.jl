@@ -342,51 +342,51 @@ function _legacy_parqtype(s::Meta.SchemaElement)
     # if it doesn't have the field, the type is considered known but we default to the base type
     isnothing(s.converted_type) && return parqbasetype(s)
     t = s.converted_type
-    if t == 0
+    if t == Meta.UTF8
         ParqString()
-    elseif t == 1
+    elseif t == Meta.MAP
         ParqMap()  # not implemented
-    elseif t == 2
+    elseif t == Meta.MAP_KEY_VALUE
         ParqMap()  # not implemented
-    elseif t == 3
+    elseif t == Meta.LIST
         ParqList()  # not implemented
-    elseif t == 4
+    elseif t == Meta.ENUM
         # enum type is read as a string
         ParqString()
-    elseif t == 5
+    elseif t == Meta.DECIMAL
         ParqDecimal(s)
-    elseif t == 6
+    elseif t == Meta.DATE
         ParqDate()
-    elseif t == 7
+    elseif t == Meta.TIME_MILLIS
         ParqTime(-3)
-    elseif t == 8
+    elseif t == Meta.TIME_MICROS
         ParqTime(-6)
-    elseif t == 9
+    elseif t == Meta.TIMESTAMP_MILLIS
         ParqDateTime(-3)
-    elseif t == 10
+    elseif t == Meta.TIMESTAMP_MICROS
         ParqDateTime(-6)
-    elseif t == 11
+    elseif t == Meta.UINT_8
         ParqUInt8()
-    elseif t == 12
+    elseif t == Meta.UINT_16
         ParqUInt16()
-    elseif t == 13
+    elseif t == Meta.UINT_32
         ParqUInt32()
-    elseif t == 14
+    elseif t == Meta.UINT_64
         ParqUInt64()
-    elseif t == 15
+    elseif t == Meta.INT_8
         ParqInt8()
-    elseif t == 16
+    elseif t == Meta.INT_16
         ParqInt16()
-    elseif t == 17
+    elseif t == Meta.INT_32
         ParqInt32()
-    elseif t == 18
+    elseif t == Meta.INT_64
         ParqInt64()
-    elseif t == 19
+    elseif t == Meta.JSON
         ParqJSON()
-    elseif t == 20
+    elseif t == Meta.BSON
         ParqBSON()
     else
-        # some types such as float don't have a logical or converted type
+        # some types such as float don't have a logical or converted type (can be nothing)
         parqbasetype(s)
     end
 end
@@ -401,7 +401,7 @@ of the parquet specification.
 """
 function parqtype(s::Meta.SchemaElement;
                   support_legacy::Bool=true)
-    if support_legacy && thriftget(s, :type, -1) == 3
+    if support_legacy && thriftget(s, :type, nothing) == Meta.INT96
         return ParqDateTime(nothing)
     end
     isnothing(s.logicalType) && return _legacy_parqtype(s)
