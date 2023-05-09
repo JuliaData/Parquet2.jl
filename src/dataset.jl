@@ -286,7 +286,7 @@ function readmeta(v::Buffer; check::Bool=true)
     a = length(v) - length(MAGIC) - FOOTER_LENGTH - ℓ
     io = IOBuffer(v)
     seek(io, a)
-    m = readthrift(io, Meta.FileMetaData)
+    m = read(CompactProtocol(io), Meta.FileMetaData)
     @debug("read parquet Dataset metadata")
     m
 end

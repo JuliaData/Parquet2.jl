@@ -1,83 +1,68 @@
 
 """
-    getcodecname(n::Integer)
+    getcompressor(n::Union{Integer,Meta.CompressionCodec})
 
-Get the name (`Symbol`) of the codec corresponding to the integer `n` in the parquet metadata schema.
+Get the function `𝒻(::AbstractVector{UInt8})::AbstractVector{UInt8}` for compressing data to codec `n`.
 """
-getcodecname(n::Integer) = thriftenum(Meta.CompressionCodec, n)
-
-"""
-    getcompressor(s::Symobl)
-
-Get the function `𝒻(::AbstractVector{UInt8})::AbstractVector{UInt8}` for compressing data to codec `s`.
-"""
-getcompressor(s::Symbol) = getcompressor(Val(s))
-getcompressor(n::Integer) = getcompressor(getcodecname(n))
-
-"""
-    getdecompressor(s::Symbol)
-
-Get the function `𝒻(::AbstractVector{UInt8})::AbstractVector{UInt8}` for decompressing data from codec `s`.
-"""
-getdecompressor(s::Symbol) = getdecompressor(Val(s))
-getdecompressor(n::Integer) = getdecompressor(getcodecname(n))
-
-
-getcompressor(::Val{S}) where {S} = throw(ArgumentError("unknown compression codec $S"))
-getdecompressor(::Val{S}) where {S} = throw(ArgumentError("unknown compression codec $S"))
-
-getcompressor(::Val{:uncompressed}) = identity
-getdecompressor(::Val{:uncompressed}) = identity
-
-getcompressor(::Val{:snappy}) = Snappy.compress ∘ Vector
-getdecompressor(::Val{:snappy}) = Snappy.uncompress ∘ Vector
-
-getcompressor(::Val{:gzip}) = v -> transcode(GzipCompressor, Vector(v))
-getdecompressor(::Val{:gzip}) = v -> transcode(GzipDecompressor, Vector(v))
-
-getcompressor(::Val{:zstd}) = v -> transcode(ZstdCompressor, Vector(v))
-getdecompressor(::Val{:zstd}) = v -> transcode(ZstdDecompressor, Vector(v))
-
-#WARN: writing with lz4 has some bizarre issue where it works in some cases but not others... must
-#be a more complicated format... this is disabled for now to prevent people from writing corrupt files
-function getcompressor(::Val{:lz4_raw}) 
-    #lz4_compress ∘ Vector
-    x -> throw(ArgumentError("lz4 compression not yet implemented"))
-end
-getdecompressor(::Val{:lz4_raw}) = lz4_decompress ∘ Vector
-
-#  NOTE at least *some* implementations (fastparquet) treat these both the same, although it will
-#  undoubtedly crash spectacularly in some deprecated cases
-#getcompressor(::Val{:lz4}) = lz4_compress ∘ Vector
-#getdecompressor(::Val{:lz4}) = lz4_decompress ∘ Vector
-
-function compress(V::Val, v)
-    io = IOBuffer()
-    writepadded(io, v)
-    getcompressor(V)(take!(io))
-end
-
-compress(s::Symbol, v) = compress(Val(s), v)
-
-function thrift_codec_code(s::Symbol)
-    Int32(if s == :uncompressed
-        0
-    elseif s == :snappy
-        1
-    elseif s == :gzip
-        2
-    elseif s == :lzo
-        3
-    elseif s == :brotli
-        4
-    elseif s == :lz4
-        5
-    elseif s == :zstd
-        6
-    elseif s == :lz4_raw
-        7
+function getcompressor(c::Meta.CompressionCodec)
+    if c == Meta.UNCOMPRESSED
+        identity
+    elseif c == Meta.SNAPPY
+        Snappy.compress ∘ Vector
+    elseif c == Meta.GZIP
+        v -> transcode(GzipCompressor, Vector(v))
+    elseif c == Meta.ZSTD
+        v -> transcode(ZstdCompressor, Vector(v))
+    elseif c == Meta.LZ4_RAW
+        # we don't currently support but this allows loading as empty col
+        v -> throw(ArgumentError("lz4 compression codec not yet implemented"))
     else
-        throw(ArgumentError("invalid compression codec $s"))
-    end)
+        throw(ArgumentError("compression codec $c is unsupported"))
+    end
 end
-thrift_codec_code(::Val{𝒮}) where {𝒮} = thrift_codec_code(𝒮)
+getcompressor(c::Integer) = getcompressor(Meta.CompressionCodec(c))
+
+"""
+    getdecompressor(n::Union{Integer,Meta.CompressionCodec})
+
+Get the function `𝒻(::AbstractVector{UInt8})::AbstractVector{UInt8}` for decompressing data from codec `n`.
+"""
+function getdecompressor(c::Meta.CompressionCodec)
+    if c == Meta.UNCOMPRESSED
+        identity
+    elseif c == Meta.SNAPPY
+        Snappy.uncompress ∘ Vector
+    elseif c == Meta.GZIP
+        v -> transcode(GzipDecompressor, Vector(v))
+    elseif c == Meta.ZSTD
+        v -> transcode(ZstdDecompressor, Vector(v))
+    elseif c == Meta.LZ4_RAW
+        lz4_decompress ∘ Vector
+    else
+        throw(ArgumentError("compression codec $c is unsupported"))
+    end
+end
+
+# need this to support symbol options
+function _compression_codec(s::Symbol)
+    if s == :uncompressed
+        Meta.UNCOMPRESSED
+    elseif s == :snappy
+        Meta.SNAPPY
+    elseif s == :gzip
+        Meta.GZIP
+    elseif s == :lzo
+        Meta.LZO
+    elseif s == :brotli
+        Meta.BROTLI
+    elseif s == :lz4
+        Meta.LZ4
+    elseif s == :zstd
+        Meta.ZSTD
+    elseif s == :lz4_raw
+        Meta.LZ4_RAW
+    else
+        throw(ArgumentError("invalid or unsupported compression codec $s"))
+    end
+end
+_compression_codec(c::Meta.CompressionCodec) = c
