@@ -11,7 +11,7 @@
       using Coverage; cl, tl = get_summary(process_folder());
       println("(", cl/tl*100, "%) covered")'
 
-test:1.6:  # LTS test
+test:1.8:  # LTS test
   image: julia:1.8
   <<: *test_definition
 
