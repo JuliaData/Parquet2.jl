@@ -12,7 +12,7 @@
       println("(", cl/tl*100, "%) covered")'
 
 test:1.6:  # LTS test
-  image: julia:1.6
+  image: julia:1.8
   <<: *test_definition
 
 test:  # latest test
