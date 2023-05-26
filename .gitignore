@@ -4,5 +4,9 @@
 /test/pyenv/fastparquet/
 /test/*.parq
 /test/_scrap*
+/test/Project.toml
+/test/Manifest.toml
+/test/CondaPkg.toml
 poetry.lock
 .minio.sys
+.CondaPkg
