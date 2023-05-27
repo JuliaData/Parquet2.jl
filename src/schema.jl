@@ -282,15 +282,11 @@ function parqtype(t::Type;
         ParqDate()
     elseif t <: Dates.AbstractDateTime
         ParqDateTime(-3)
-    elseif t <: AbstractDict{<:AbstractString} && bson
-        ParqBSON()
-    elseif t <: AbstractDict{<:AbstractString}
-        ParqJSON()
     elseif t <: UUID
         ParqUUID()
-    elseif t <: AbstractVector && bson  # start falling back to JSON/BSON vectors only at end
+    elseif t <: Union{AbstractVector,AbstractDict} && bson  # start falling back to JSON/BSON vectors only at end
         ParqBSON()
-    elseif t <: AbstractVector
+    elseif t <: Union{AbstractVector,AbstractDict}
         ParqJSON()
     else
         throw(ArgumentError("type $t does not have a corresponding parquet type"))
