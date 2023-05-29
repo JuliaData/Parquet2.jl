@@ -1,10 +1,8 @@
-using PyCall, Dates, UUIDs, DataFrames, Random, BenchmarkTools
+using PythonCall, Dates, UUIDs, DataFrames, Random, BenchmarkTools
 using Parquet2
 using Parquet2.LightBSON, Parquet2.Transducers, Parquet2.OrderedCollections, Parquet2.JSON3
 
 include("gentables.jl")
-
-const pynone = pybuiltin("None")
 
 const fastparquet = pyimport("fastparquet")
 const pandas = pyimport("pandas")
@@ -35,19 +33,18 @@ function pandas_compat_dict(tbl)
     pairs(tbl) |> MapSplat((k,v) -> string(k)=>pandas_compat_col(k,v)) |> OrderedDict
 end
 
-to_pandas(tbl) = pandas.DataFrame(pandas_compat_dict(tbl))
+# we use this instead of pytable because it guarantees we maintain data types
+to_pandas(tbl) = pandas.DataFrame(tbl |> pandas_compat_dict |> pydict)
+
+_col_names_with_nulls(df::Py) = filter(s -> occursin("missing", s), pyconvert(Vector{String}, df.columns.to_list()))
 
 
 function save_standard_test_fastparquet(df=to_pandas(standard_test_table()))
-    colnames = filter(s -> occursin("missing", s), collect(df))
-    fastparquet.write(testfilename(:std_fastparquet), df; has_nulls=colnames)
+    fastparquet.write(testfilename(:std_fastparquet), df; has_nulls=_col_names_with_nulls(df))
 end
 
 function save_random_test_fastparquet(df=to_pandas(random_test_table()))
-    colnames = collect(df)
-    fastparquet.write(testfilename(:rand_fastparquet), df;
-                      has_nulls=filter(s -> occursin("_missing", s), colnames),
-                     )
+    fastparquet.write(testfilename(:rand_fastparquet), df; has_nulls=_col_names_with_nulls(df))
 end
 
 function save_standard_test_pyarrow(df=to_pandas(standard_test_table()))
@@ -59,6 +56,8 @@ function save_random_test_pyarrow(df=to_pandas(random_test_table()))
     pyarrowq.write_table(pyarrow.Table.from_pandas(df), testfilename(:rand_pyarrow), row_group_size=df.shape[1]÷2,
                          version="2.6")
 end
+
+#TODO: a lot of these conversions are still broken on pythoncall!!!
 
 function save_extra_types_fastparquet()
     df = pandas.DataFrame()

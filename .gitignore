@@ -6,6 +6,7 @@
 /test/_scrap*
 /test/Project.toml
 /test/Manifest.toml
+/test/devenv/Manifest.toml
 /test/CondaPkg.toml
 poetry.lock
 .minio.sys
