@@ -181,10 +181,19 @@ function _handle_py_timestamps_with_null(x::Py)
     end
 end
 
-#TODO: this is failing for pyarrow
+# this awfulness is slow but necessary to guarantee consistency between pyarrow and fastparquet
 function _handle_py_byte_strings(x::Py)
-    x = pyconvert(Vector{Union{Nothing,Vector{UInt8}}}, x)
-    map(ξ -> isnothing(ξ) ? missing : String(ξ), x)
+    map(x) do ξ
+        if pyconvert(Bool, pytype(ξ) == pybuiltins.str)
+            pyconvert(String, ξ)
+        elseif pyconvert(Bool, pytype(ξ) == pybuiltins.bytes)
+            String(pyconvert(Vector{UInt8}, ξ))
+        elseif pyconvert(Bool, ξ == pybuiltins.None)
+            missing
+        else
+            error("got unhandled string object: $ξ")
+        end
+    end
 end
 
 # try to ensure a column from a pandas table is in the form we recognize

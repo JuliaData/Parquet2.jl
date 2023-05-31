@@ -7,6 +7,17 @@ using Parquet2: Dataset, writefile, VectorWithStatistics
 include("gentables.jl")
 include("utils.jl")
 
+if isdefined(@__MODULE__, :Revise)
+    Revise.track("gentable.jl")
+    Revise.track("utils.jl")
+end
+
+@info """
+Parquet2.jl Unit Tests:
+    these do not include tests that other implementations can read our output,
+    please run pytests.jl for full compatibility tests.
+"""
+
 
 @testset "read" begin
     @testset "std" begin
