@@ -33,7 +33,7 @@ df1 = DataFrame(ds[1]; copycols=false)  # load first RowGroup as a DataFrame
 dfc = ds |> TableOperations.select(:col1, :col2) |> DataFrame
 
 
-# understands other data sources with extensions (see docs)
+using AWSS3  # for recognizing S3 url's
 s3ds = Parquet2.Dataset("s3://path/to/file")
 
 # can load multi-file datasets

@@ -43,8 +43,10 @@ using FilePathsBase
 using Parquet2: Dataset
 
 ds = Dataset("/path/to/file")  # this only loads metadata
-ds = Dataset(p"s3://path/to/file")  # can understand path types (may require extension modules)
 ds = Dataset("/path/to/dir.parquet/")  # parquets may be a directory that contain top-level metdata
+
+using AWSS3
+ds = Dataset(p"s3://path/to/file")  # can understand path types 
 ```
 
 Showing the dataset will display the schema, here is one of the validation datasets:
