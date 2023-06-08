@@ -627,12 +627,13 @@ end
 function _validate_table(tbl::Tables.Columns)
     length(tbl) == 0 && return  # don't error on empty table
     ℓ = length(first(tbl))
-    for (k, v) ∈ pairs(tbl)
-        if length(v) ≠ ℓ
+    for k ∈ propertynames(tbl)
+        if length(tbl[k]) ≠ ℓ
             throw(ArgumentError("table is invalid; column \"$k\" has inconsistent length"))
         end
     end
 end
+
 
 """
     FileWriter
