@@ -1,7 +1,7 @@
 name = "Parquet2"
 uuid = "98572fba-bba0-415d-956f-fa77e587d26d"
 authors = ["Expanding Man <savastio@protonmail.com> and contributors"]
-version = "0.2.17"
+version = "0.2.18"
 
 [deps]
 AbstractTrees = "1520ce14-60c1-5f80-bbc7-55ef81b5835c"
@@ -33,7 +33,7 @@ WeakRefStrings = "ea10d353-3f73-51f8-a26c-33c1cb351aa5"
 
 [compat]
 AbstractTrees = "0.3, 0.4"
-BitIntegers = "0.2"
+BitIntegers = "0.2, 0.3"
 CodecLz4 = "0.4"
 CodecZlib = "0.7"
 CodecZstd = "0.7"
