@@ -86,11 +86,11 @@ function Tables.columns(t::ParquetTable)
     clct = useparallel(t) ? tcollect : collect
     #NOTE: this weirdness to work around https://github.com/JuliaFolds/Transducers.jl/issues/524
     o = names(t) |> Map(Symbol) |> Map(n -> n=>Ref(Tables.getcolumn(t, n))) |> clct
-    NamedTuple(n=>v[] for (n, v) ∈ o)
+    Tables.CopiedColumns(NamedTuple(n=>v[] for (n, v) ∈ o))
 end
 
 # overload methods of Select so we know whether to load in parallel
 function Tables.columns(s::Select{<:ParquetTable})
     clct = useparallel(s.source) ? tcollect : collect
-    names(s) |> Map(Symbol) |> Map(n -> n=>Tables.getcolumn(s.source, n)) |> clct |> NamedTuple
+    names(s) |> Map(Symbol) |> Map(n -> n=>Tables.getcolumn(s.source, n)) |> clct |> NamedTuple |> Tables.CopiedColumns
 end
