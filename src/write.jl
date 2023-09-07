@@ -391,8 +391,8 @@ end
 function writebitshybrid_dictrefs!(pw::PageWriter)
     w = isempty(pw.data) ? 0 : bitwidth(maximum(pw.data))
     pw.nbytes_uncompressed = leb128encode(pw.buffer, UInt32(w))
-    pw.nbytes_uncompressed += encodehybrid_bitpacked(pw.buffer, pw.data, bitwidth(maximum(pw.data));
-                                                     write_preface=false)
+    bw = isempty(pw.data) ? 1 : bitwidth(maximum(pw.data))
+    pw.nbytes_uncompressed += encodehybrid_bitpacked(pw.buffer, pw.data, bw; write_preface=false)
     pw
 end
 
