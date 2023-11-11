@@ -4,15 +4,15 @@
 
 Get the function `𝒻(::AbstractVector{UInt8})::AbstractVector{UInt8}` for compressing data to codec `n`.
 """
-function getcompressor(c::Meta.CompressionCodec, level=3)
+function getcompressor(c::Meta.CompressionCodec, level=nothing)
     if c == Meta.UNCOMPRESSED
         identity
     elseif c == Meta.SNAPPY
         Snappy.compress ∘ Vector
     elseif c == Meta.GZIP
-        v -> transcodewrapper(GzipCompressor(; level), v)
+        v -> transcodewrapper(isnothing(level) ? GzipCompressor() : GzipCompressor(; level), v)
     elseif c == Meta.ZSTD
-        v -> transcodewrapper(ZstdCompressor(; level), v)
+        v -> transcodewrapper(isnothing(level) ? ZstdCompressor() : ZstdCompressor(; level), v)
     elseif c == Meta.LZ4_RAW
         # we don't currently support but this allows loading as empty col
         v -> throw(ArgumentError("lz4 compression codec not yet implemented"))
@@ -20,12 +20,14 @@ function getcompressor(c::Meta.CompressionCodec, level=3)
         throw(ArgumentError("compression codec $c is unsupported"))
     end
 end
-getcompressor(c::Integer, level=3) = getcompressor(Meta.CompressionCodec(c), level)
+getcompressor(c::Integer, level=nothing) = getcompressor(Meta.CompressionCodec(c), level)
 
 function transcodewrapper(codec, value)::Vector{UInt8}
-    initialize(codec)
+    # initialize and finalize com from TranscodingStreams
+    # which is implemented by both GzipCompressor and ZstdCompressor
+    CodecZstd.initialize(codec)
     out = transcode(codec, Vector(value))
-    finalize(codec)
+    CodecZstd.finalize(codec)
     return out
 end
 

@@ -512,7 +512,7 @@ mutable struct ColumnWriter{𝒱<:AbstractVector,𝒯<:ParquetType,ℛ}
     name::String
     file_path::String
     compression_codec::Meta.CompressionCodec
-    compression_level::Int
+    compression_level::Union{Nothing,Int}
     compute_statistics::Bool
     is_dict::Bool
     dict_refs::ℛ
@@ -529,7 +529,7 @@ end
 function ColumnWriter(name::AbstractString, v::AbstractVector, t::ParquetType=parqtype(eltype(v));
                       file_path::AbstractString="",
                       compression_codec::Union{Meta.CompressionCodec,Symbol}=Meta.UNCOMPRESSED,
-                      compression_level::Int=3,
+                      compression_level::Int=nothing,
                       compute_statistics::Bool=false,
                       metadata::AbstractDict=Dict(),
                       is_dict::Bool=!isnothing(DataAPI.refpool(v)),
@@ -671,7 +671,7 @@ or `ColumnOption`.  See [`ColumnOption`](@ref) for details.
     for large numbers of columns, but for the most part there's no reason to change this.
 - `compression_codec` (`:snappy`): Compression codec to use.  Available options are `:uncompressed`,
     `:snappy`, `:gzip` and `:zstd`.
-- `compression_level` (`3`): Compression level to use, if applicable to `compression_codec`.
+- `compression_level` (`nothing`): Compression level as integer, if applicable to `compression_codec`
 - `column_metadata` (`Dict()`): Additional metadata for specific columns.  This works the same way as file-level
     `metadata` and must be a dictionary with string keys and values.  Can be accessed from a written file by
     calling [`Parquet2.metadata`](@ref) on column objects.
