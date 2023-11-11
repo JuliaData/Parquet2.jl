@@ -210,6 +210,7 @@ struct WriteOptions <: OptionSet
     # column options
     npages::ColumnOption{Int}
     compression_codec::ColumnOption{Symbol}
+    compression_level::ColumnOption{Int}
     column_metadata::ColumnOption{Dict{String,Any}}
     compute_statistics::ColumnOption{Bool}
     json_columns::ColumnOption{Bool}
@@ -223,6 +224,7 @@ function WriteOptions(;kw...)
                  get(kw, :propagate_table_metadata, true),
                  fromkw(ColumnOption, kw, :npages, 1),
                  fromkw(ColumnOption, kw, :compression_codec, :snappy),
+                 fromkw(ColumnOption, kw, :compression_level, 3),
                  fromkw(ColumnOption, kw, :column_metadata, Dict{String,Any}()),
                  fromkw(ColumnOption, kw, :compute_statistics, false),
                  fromkw(ColumnOption, kw, :json_columns, false),

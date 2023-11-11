@@ -10,6 +10,7 @@ using Transducers, Tables, Dates, UUIDs, Mmap, StaticArrays, AbstractTrees, Data
 using BitIntegers, Thrift2, FillArrays, OrderedCollections, DecFP, JSON3, LightBSON, WeakRefStrings
 #compression codecs
 using Snappy, CodecZlib, CodecZstd, CodecLz4
+import CodecZstd: initialize, finalize
 
 using Thrift2: CompactProtocol
 using TableOperations: select, Select

@@ -143,7 +143,7 @@ end
     @testset "std" begin
         tbl = standard_test_table()
         @testset "buffer" begin
-            v = writefile(Vector{UInt8}, tbl; compression_codec=:zstd)
+            v = writefile(Vector{UInt8}, tbl; compression_codec=:zstd, compression_level=9)
             table_compare(Dataset(v), tbl)
         end
         @testset "file" begin
