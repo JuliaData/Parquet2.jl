@@ -90,15 +90,20 @@ struct ColumnOption{𝒯} <: AbstractOption{𝒯}
     default::𝒯
 end
 
-function ColumnOption(val, default::𝒯) where {𝒯}
+ColumnOption(val, default::𝒯) where {𝒯} = ColumnOption{𝒯}(val, default)
+function ColumnOption{𝒯}(val, default::𝒯) where {𝒯}
     val = convert(𝒯, val)
     ColumnOption{𝒯}(Dict{Set{String},𝒯}(), Dict{Set{Type},𝒯}(), val)
 end
-function ColumnOption(nt::NamedTuple, default::𝒯) where {𝒯}  # in this case keys are column names
-    names = Dict{Set{String},𝒯}(Set([string(k)])=>convert(𝒯, v) for (k,v) ∈ nt)
+
+ColumnOption(nt::NamedTuple, default::𝒯) where {𝒯} = ColumnOption{𝒯}(nt, default)
+function ColumnOption{𝒯}(nt::NamedTuple, default::𝒯) where {𝒯}  # in this case keys are column names
+    names = Dict{Set{String},𝒯}(Set([string(k)]) => convert(𝒯, v) for (k, v) ∈ pairs(nt))
     ColumnOption{𝒯}(names, Dict{Set{Type},𝒯}(), default)
 end
-function ColumnOption(dct::AbstractDict, default::𝒯) where {𝒯}
+
+ColumnOption(dct::AbstractDict, default::𝒯) where {𝒯} = ColumnOption{𝒯}(dct::AbstractDict, default)
+function ColumnOption{𝒯}(dct::AbstractDict, default::𝒯) where {𝒯}
     names = Dict{Set{String},𝒯}()
     types = Dict{Set{Type},𝒯}()
     for (k, v) ∈ dct
@@ -210,7 +215,7 @@ struct WriteOptions <: OptionSet
     # column options
     npages::ColumnOption{Int}
     compression_codec::ColumnOption{Symbol}
-    compression_level::ColumnOption{Int}
+    compression_level::ColumnOption{Union{Nothing,Int}}
     column_metadata::ColumnOption{Dict{String,Any}}
     compute_statistics::ColumnOption{Bool}
     json_columns::ColumnOption{Bool}
@@ -224,7 +229,7 @@ function WriteOptions(;kw...)
                  get(kw, :propagate_table_metadata, true),
                  fromkw(ColumnOption, kw, :npages, 1),
                  fromkw(ColumnOption, kw, :compression_codec, :snappy),
-                 fromkw(ColumnOption, kw, :compression_level, 3),
+                 fromkw(ColumnOption{Union{Nothing,Int}}, kw, :compression_level, nothing),
                  fromkw(ColumnOption, kw, :column_metadata, Dict{String,Any}()),
                  fromkw(ColumnOption, kw, :compute_statistics, false),
                  fromkw(ColumnOption, kw, :json_columns, false),

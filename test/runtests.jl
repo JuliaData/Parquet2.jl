@@ -156,7 +156,7 @@ end
     @testset "rand" begin
         tbl = random_test_table()
         @testset "buffer" begin
-            v = writefile(Vector{UInt8}, tbl; compression_codec=:snappy)
+            v = writefile(Vector{UInt8}, tbl; compression_codec=:snappy, compression_level=nothing)
             table_compare(Dataset(v), tbl)
         end
         @testset "file" begin
@@ -187,6 +187,16 @@ end
             v = writefile(Vector{UInt8}, tbl; compression_codec=:uncompressed)
             table_compare(Dataset(v), tbl)
         end
+
+        @testset "compression_level" begin
+            v = writefile(Vector{UInt8}, tbl; compression_level=1)
+            table_compare(Dataset(v), tbl)
+            v = writefile(Vector{UInt8}, tbl; compression_level=Dict("floats"=>2))
+            table_compare(Dataset(v), tbl)
+            v = writefile(Vector{UInt8}, tbl; compression_level=(;ints=3))
+            table_compare(Dataset(v), tbl)
+        end
+
     end
 
     @testset "extra_types" begin

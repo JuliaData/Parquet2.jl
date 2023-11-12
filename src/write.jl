@@ -529,7 +529,7 @@ end
 function ColumnWriter(name::AbstractString, v::AbstractVector, t::ParquetType=parqtype(eltype(v));
                       file_path::AbstractString="",
                       compression_codec::Union{Meta.CompressionCodec,Symbol}=Meta.UNCOMPRESSED,
-                      compression_level::Int=nothing,
+                      compression_level::Union{Nothing,Int}=nothing,
                       compute_statistics::Bool=false,
                       metadata::AbstractDict=Dict(),
                       is_dict::Bool=!isnothing(DataAPI.refpool(v)),
