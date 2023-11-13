@@ -22,5 +22,5 @@ makedocs(;
         ],
         "FAQ" => "faq.md",
     ],
-    warnonly=[:missing_docs]
+    warnonly=[:missing_docs, :cross_references]
 )

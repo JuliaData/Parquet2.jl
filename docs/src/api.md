@@ -10,7 +10,6 @@ CurrentModule = Parquet2
 ## Basic Usage
 ```@docs
 Dataset
-FileManager
 readfile
 
 FileWriter
