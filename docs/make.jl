@@ -16,9 +16,11 @@ makedocs(;
     pages=[
         "Home" => "index.md",
         "API" => "api.md",
-        "Developer Documentation" => ["internals.md",
-                                      "dev.md",
-                                     ],
+        "Developer Documentation" => [
+            "internals.md",
+            "dev.md",
+        ],
         "FAQ" => "faq.md",
-       ],
-   )
+    ],
+    warnonly=[:missing_docs, :cross_references]
+)

@@ -512,6 +512,7 @@ mutable struct ColumnWriter{𝒱<:AbstractVector,𝒯<:ParquetType,ℛ}
     name::String
     file_path::String
     compression_codec::Meta.CompressionCodec
+    compression_level::Union{Nothing,Int}
     compute_statistics::Bool
     is_dict::Bool
     dict_refs::ℛ
@@ -528,6 +529,7 @@ end
 function ColumnWriter(name::AbstractString, v::AbstractVector, t::ParquetType=parqtype(eltype(v));
                       file_path::AbstractString="",
                       compression_codec::Union{Meta.CompressionCodec,Symbol}=Meta.UNCOMPRESSED,
+                      compression_level::Union{Nothing,Int}=nothing,
                       compute_statistics::Bool=false,
                       metadata::AbstractDict=Dict(),
                       is_dict::Bool=!isnothing(DataAPI.refpool(v)),
@@ -543,7 +545,7 @@ function ColumnWriter(name::AbstractString, v::AbstractVector, t::ParquetType=pa
     end
     has_null = eltype(v) >: Missing
     ccodec = _compression_codec(compression_codec)
-    ColumnWriter{typeof(v),typeof(t),typeof(refs)}(t, v, name, file_path, ccodec, compute_statistics,
+    ColumnWriter{typeof(v),typeof(t),typeof(refs)}(t, v, name, file_path, ccodec, compression_level, compute_statistics,
                                                    is_dict, refs, metadata, parts, 0, 0, has_null, nothing)
 end
 
@@ -551,7 +553,7 @@ function Base.write(io::IO, cw::ColumnWriter)
     enctype = encodedtype(cw.parqtype)
     p₀ = position(io)  # initial position
     _writepages!(io, cw, parqtype(enctype);
-                 compress=getcompressor(cw.compression_codec),
+                 compress=getcompressor(cw.compression_codec, cw.compression_level),
                  compute_statistics=cw.compute_statistics,
                 )
     encs = [Meta.PLAIN]
@@ -669,6 +671,7 @@ or `ColumnOption`.  See [`ColumnOption`](@ref) for details.
     for large numbers of columns, but for the most part there's no reason to change this.
 - `compression_codec` (`:snappy`): Compression codec to use.  Available options are `:uncompressed`,
     `:snappy`, `:gzip` and `:zstd`.
+- `compression_level` (`nothing`): Compression level as integer, if applicable to `compression_codec`
 - `column_metadata` (`Dict()`): Additional metadata for specific columns.  This works the same way as file-level
     `metadata` and must be a dictionary with string keys and values.  Can be accessed from a written file by
     calling [`Parquet2.metadata`](@ref) on column objects.
@@ -808,6 +811,7 @@ function writetable!(fw::FileWriter, tbl)
 
         cw = ColumnWriter(name, v, t;
                           compression_codec=evaloption(fw.options, :compression_codec, name, type),
+                          compression_level=evaloption(fw.options, :compression_level, name, type),
                           npages=evaloption(fw.options, :npages, name, type),
                           metadata=merge!(meta, evaloption(fw.options, :column_metadata, name, type)),
                           compute_statistics=evaloption(fw.options, :compute_statistics, name, type),
