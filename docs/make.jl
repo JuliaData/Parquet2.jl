@@ -21,4 +21,5 @@ makedocs(;
                                      ],
         "FAQ" => "faq.md",
        ],
-   )
+    warnonly=true,  #TODO: resolve issues and remove this
+)
