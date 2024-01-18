@@ -1,9 +1,4 @@
 .test_template: &test_definition
-  # Uncomment below if you would like to run the tests on specific references
-  # only, such as the branches `master`, `development`, etc.
-  # only:
-  #   - master
-  #   - development
   script:
     - julia -e 'using Pkg; Pkg.add(path="."); Pkg.build("Parquet2"); Pkg.test("Parquet2"; coverage = true)'
     - julia -e 'using Pkg; Pkg.add("Coverage");
@@ -24,9 +19,8 @@ pages:
   stage: deploy
   script:
     - apt-get update -qq && apt-get install -y git  # needed by Documenter
-    - julia -e 'using Pkg; Pkg.add(path="."); Pkg.build("Parquet2");'  # rebuild Julia (can be put somewhere else I'm sure
-    - julia -e 'using Pkg; import Parquet2; Pkg.add("Documenter")'  # install Documenter
-    - julia --color=yes docs/make.jl  # make documentation
+    - julia --project=docs -e 'import Pkg; Pkg.instantiate()'
+    - julia --project=docs docs/make.jl
     - mv docs/build public  # move to the directory picked up by Gitlab pages
   artifacts:
     paths:
