@@ -712,9 +712,13 @@ the entire buffer.
 function decompressedpageview(𝒻, p::Page, v::AbstractVector=view(p))
     io = IOBuffer()
     if p.header isa DataPageHeader && p.header.nbytesdef ≥ 0
-        if encoding(p) == Meta.RLE_DICTIONARY
-            return p.header.iscompressed ? 𝒻(v) : v
-        end
+        # WARN: apparently at some point I thought this block was needed,
+        # but it was causing problems and removing it seems to work...
+        # this would imply that these pages just don't get compressed which also makes no sense
+        # am going to try removing it but will restore if it breaks everything
+        #if encoding(p) == Meta.RLE_DICTIONARY
+        #    return p.header.iscompressed ? 𝒻(v) : v
+        #end
         k = p.header.nbytesrep
         k > 0 && write(io, view(v, 1:k))
         k′ = p.header.nbytesdef
