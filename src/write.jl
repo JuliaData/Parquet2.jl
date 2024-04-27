@@ -799,7 +799,7 @@ function writetable!(fw::FileWriter, @nospecialize tbl)
 
     names = Tables.columnnames(tbl)
     if isempty(fw.colnames)
-        fw.colnames = names |> Map(string) |> collect
+        fw.colnames = isempty(names) ? String[] : collect(map(string, names))
     elseif any(((a, b),) -> string(a) ≠ b, zip(names, fw.colnames))
         throw(ArgumentError("tried to write a table which is incompatible with initialized schema;"*
                             "expected columns: $(fw.colnames)\ngot columns: $names"))
@@ -903,7 +903,7 @@ end
 writefile(io::IO, path::AbstractPath, @nospecialize tbl; kw...) = writefile(io, string(path), tbl; kw...)
 writefile(io::IO, @nospecialize tbl; kw...) = writefile(io, "", tbl; kw...)
 function writefile(path::Union{AbstractString,AbstractPath}, @nospecialize tbl; kw...)
-    io = open(io, path; write=true)
+    io = open(path; write=true)
     o = writefile(io, path, tbl; kw...)
     close(io)
     nothing
