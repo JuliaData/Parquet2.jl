@@ -38,6 +38,7 @@ function getdecompressor(c::Meta.CompressionCodec)
         v -> transcode(ZstdDecompressor, Vector(v))
     elseif c == Meta.LZ4_RAW
         lz4_decompress ∘ Vector
+        #v -> transcode(LZ4SafeDecompressor, Vector(v))
     else
         throw(ArgumentError("compression codec $c is unsupported"))
     end

@@ -506,7 +506,7 @@ function defaultpagepartitions(n::Integer, npages::Integer)
 end
 
 
-mutable struct ColumnWriter{𝒱<:AbstractVector,𝒯<:ParquetType,ℛ}
+mutable struct ColumnWriter{𝒱<:AbstractVector,𝒯<:ParquetType,ℛ,C}
     parqtype::𝒯
     data::𝒱
     name::String
@@ -517,6 +517,8 @@ mutable struct ColumnWriter{𝒱<:AbstractVector,𝒯<:ParquetType,ℛ}
     dict_refs::ℛ
     metadata::Dict{String,Any}
     partitions::Vector{UnitRange{Int}}
+
+    compress::C
 
     # writing state
     nwritten::Int
@@ -543,15 +545,17 @@ function ColumnWriter(name::AbstractString, v::AbstractVector, t::ParquetType=pa
     end
     has_null = eltype(v) >: Missing
     ccodec = _compression_codec(compression_codec)
-    ColumnWriter{typeof(v),typeof(t),typeof(refs)}(t, v, name, file_path, ccodec, compute_statistics,
-                                                   is_dict, refs, metadata, parts, 0, 0, has_null, nothing)
+    comp = getcompressor(ccodec)
+    CWT = ColumnWriter{typeof(v),typeof(t),typeof(refs),typeof(comp)}
+    CWT(t, v, name, file_path, ccodec, compute_statistics, is_dict, refs, metadata, parts,
+        comp, 0, 0, has_null, nothing,
+    )
 end
 
 function Base.write(io::IO, cw::ColumnWriter)
     enctype = encodedtype(cw.parqtype)
     p₀ = position(io)  # initial position
-    _writepages!(io, cw, parqtype(enctype);
-                 compress=getcompressor(cw.compression_codec),
+    _writepages!(io, cw, parqtype(enctype), cw.compress;
                  compute_statistics=cw.compute_statistics,
                 )
     encs = [Meta.PLAIN]
@@ -585,8 +589,7 @@ function _write_page!(io::IO, cw::ColumnWriter, pw::PageWriter)
     pw
 end
 
-function _writepages_dictionary!(io::IO, cw::ColumnWriter, s::ParquetBitsType;
-                                 compress=identity, compute_statistics::Bool=false)
+function _writepages_dictionary!(io::IO, cw::ColumnWriter, s::ParquetBitsType, compress; compute_statistics::Bool=false)
     # write pool
     pw = PageWriter(cw.parqtype, s, getpool(cw.dict_refs), Meta.PLAIN; compress, is_dict_pool=true)
     _write_page!(io, cw, pw)
@@ -600,23 +603,20 @@ function _writepages_dictionary!(io::IO, cw::ColumnWriter, s::ParquetBitsType;
         _write_page!(io, cw, pw)
     end
 end
-function _writepages_default!(io::IO, cw::ColumnWriter, s::ParquetBitsType;
-                              compress=identity,
-                             )
+function _writepages_default!(io::IO, cw::ColumnWriter, s::ParquetBitsType, compress)
     for p ∈ cw.partitions
         pw = PageWriter(cw.parqtype, s, view(cw.data, p), Meta.PLAIN; compress)
         _write_page!(io, cw, pw)
     end
 end
 
-function _writepages!(io::IO, cw::ColumnWriter, s::ParquetBitsType;
-                      compress=identity,
+function _writepages!(io::IO, cw::ColumnWriter, s::ParquetBitsType, compress;
                       compute_statistics::Bool=false
                      )
     if cw.is_dict
-        _writepages_dictionary!(io, cw, s; compress)
+        _writepages_dictionary!(io, cw, s, compress)
     else
-        _writepages_default!(io, cw, s; compress)
+        _writepages_default!(io, cw, s, compress)
     end
 end
 #====================================================================================================
@@ -627,9 +627,11 @@ end
 function _validate_table(tbl::Tables.Columns)
     length(tbl) == 0 && return  # don't error on empty table
     ℓ = length(first(tbl))
-    for k ∈ propertynames(tbl)
-        if length(tbl[k]) ≠ ℓ
-            throw(ArgumentError("table is invalid; column \"$k\" has inconsistent length"))
+    # depending on the table, this can be surprisingly slow on large numbers of columns, so
+    # for now we don't give the table name
+    for v ∈ tbl
+        if length(v) ≠ ℓ
+            throw(ArgumentError("table is invalid; columns have inconsistent length"))
         end
     end
 end
@@ -737,20 +739,20 @@ FileWriter(io::IO; kw...) = FileWriter(io, ""; kw...)
 isfinalized(fw::FileWriter) = !isnothing(fw.meta)
 
 """
-    _written_coltype_func
+    _written_coltype
 
 Determine the parquet type that will be used for writing provided the write options, name and element type
 of the column.
 
 Used in `writetable!`.
 """
-function _written_coltype_func(opts::WriteOptions, name::AbstractString, t::Union{Type,Nothing}=nothing)
+function _written_coltype(opts::WriteOptions, name::AbstractString, t::Union{Type,Nothing}, v::AbstractVector)
     if evaloption(opts, :bson_columns, name, t)
-        t -> ParqBSON()
+        ParqBSON()
     elseif evaloption(opts, :json_columns, name, t)
-        t -> ParqJSON()
+        ParqJSON()
     else
-        default_determine_type
+        default_determine_type(v)
     end
 end
 
@@ -758,6 +760,25 @@ function _get_col_metadata(tbl, i::Integer)
     DataAPI.colmetadatasupport(typeof(tbl)).read || return Dict{String,Any}()
     ks = colmetadatakeys(tbl, i)
     Dict{String,Any}(string(k)=>string(colmetadata(tbl, i, k)) for k ∈ ks)
+end
+
+function _writetable_get_col_meta(fw::FileWriter, name::AbstractString, type, tblorig, i::Integer)
+    if evaloption(fw.options, :propagate_col_metadata, name, type)
+        _get_col_metadata(tblorig, i)
+    else
+        Dict{String,Any}()
+    end
+end
+
+function _writetable_column!(fw::FileWriter, name::AbstractString, i::Integer, v::AbstractVector, t, type, meta, cols)
+    cw = ColumnWriter(name, v, t;
+                      compression_codec=evaloption(fw.options, :compression_codec, name, type),
+                      npages=evaloption(fw.options, :npages, name, type),
+                      metadata=merge!(meta, evaloption(fw.options, :column_metadata, name, type)),
+                      compute_statistics=evaloption(fw.options, :compute_statistics, name, type),
+                     )
+    write(fw.io, cw)
+    cols[i] = cw.thrift_metadata
 end
 
 """
@@ -769,36 +790,31 @@ Write a single table `tbl` with the `FileWriter` as a single row group.
 parquet file.  It is recommended that users use either [`writefile`](@ref), [`writeiterable!`](@ref) or
 [`writefile!`](@ref) instead of `writetable!`.
 """
-function writetable!(fw::FileWriter, tbl)
+function writetable!(fw::FileWriter, @nospecialize tbl)
     isfinalized(fw) && error("cannot write additional tables; file is already finalized")
 
     tblorig = tbl
     tbl = Tables.Columns(Tables.columns(tbl))
     _validate_table(tbl)
 
-    sch = Tables.schema(tbl)
-    names = collect(string.(sch.names))
+    names = Tables.columnnames(tbl)
     if isempty(fw.colnames)
-        fw.colnames = names
-    elseif names ≠ fw.colnames
+        fw.colnames = isempty(names) ? String[] : collect(map(string, names))
+    elseif any(((a, b),) -> string(a) ≠ b, zip(names, fw.colnames))
         throw(ArgumentError("tried to write a table which is incompatible with initialized schema;"*
                             "expected columns: $(fw.colnames)\ngot columns: $names"))
     end
     length(tbl) == 0 && return fw  # nothing more to do if empty
-    nrows = length(first(tbl))
+    nrows = Tables.rowcount(tbl)
 
     cols = Vector{Meta.Column}(undef, length(tbl))
     p₀ = position(fw.io)
 
-    for (i, (name, type)) ∈ enumerate(zip(sch.names, sch.types))
-        name = string(name)
-        v = tbl[Symbol(name)]
-        meta = if evaloption(fw.options, :propagate_col_metadata, name, type)
-            _get_col_metadata(tblorig, i)
-        else
-            Dict{String,Any}()
-        end
-        t = _written_coltype_func(fw.options, name, type)(v)
+    for (i, (syname, v)) ∈ enumerate(pairs(tbl))
+        name = string(syname)
+        type = Tables.columntype(tbl, syname)
+        meta = _writetable_get_col_meta(fw, name, type, tblorig, i)
+        t = _written_coltype(fw.options, name, type, v)
 
         # note whether column has missings; we use the type because may be future values
         (type >: Missing) && push!(fw.nulls, name)
@@ -806,14 +822,7 @@ function writetable!(fw::FileWriter, tbl)
         # this ensures we try to coerce into previously initialized type if it exists
         t = get!(fw.types, name, t)
 
-        cw = ColumnWriter(name, v, t;
-                          compression_codec=evaloption(fw.options, :compression_codec, name, type),
-                          npages=evaloption(fw.options, :npages, name, type),
-                          metadata=merge!(meta, evaloption(fw.options, :column_metadata, name, type)),
-                          compute_statistics=evaloption(fw.options, :compute_statistics, name, type),
-                         )
-        write(fw.io, cw)
-        cols[i] = cw.thrift_metadata
+        _writetable_column!(fw, name, i, v, t, type, meta, cols)
     end
 
     fw.nrows += ntablerows(tbl)  # update total number of rows written
@@ -856,13 +865,14 @@ end
 Write each table returned by the iterable over Tables.jl compatible tables `tbls` to the parquet
 file.  The file will then be finalized so that no further data can be written to it.
 """
-function writeiterable!(fw::FileWriter, tbls)
+function writeiterable!(fw::FileWriter, @nospecialize tbls)
     meta = Dict{String,String}()
     for stbl ∈ tbls
         fw.options.propagate_table_metadata && merge!(meta, _get_table_metadata(stbl))
         writetable!(fw, stbl)
     end
     finalize!(fw; extra_meta=meta)
+    nothing
 end
 
 """
@@ -872,7 +882,7 @@ Write the Tables.jl compatible table `tbl` to the parquet file.  If the table is
 `Tables.partitions(tbl)` returns an iterable over more than one table) each partition will be written as
 a parquet row group.  The file will then be finalized so that no further data can be written to it.
 """
-writefile!(fw::FileWriter, tbl) = writeiterable!(fw, Tables.partitions(tbl))
+writefile!(fw::FileWriter, @nospecialize tbl) = writeiterable!(fw, Tables.partitions(tbl))
 
 """
     writefile(io::IO, path, tbl; kw...)
@@ -885,18 +895,22 @@ parquet metadata, which is why it is possible to specify the path separately fro
 This function writes a file all in one call.  Files will be written as one parquet row group per table partition.
 An intermediate [`FileWriter`](@ref) object is used.
 """
-function writefile(io::IO, path::AbstractString, tbl; kw...)
+function writefile(io::IO, path::AbstractString, @nospecialize tbl; kw...)
     fw = FileWriter(io, path; kw...)
     writefile!(fw, tbl)
+    nothing
 end
-writefile(io::IO, path::AbstractPath, tbl; kw...) = writefile(io, string(path), tbl; kw...)
-writefile(io::IO, tbl; kw...) = writefile(io, "", tbl; kw...)
-function writefile(path::Union{AbstractString,AbstractPath}, tbl; kw...)
-    open(io -> writefile(io, path, tbl; kw...), path; write=true)
+writefile(io::IO, path::AbstractPath, @nospecialize tbl; kw...) = writefile(io, string(path), tbl; kw...)
+writefile(io::IO, @nospecialize tbl; kw...) = writefile(io, "", tbl; kw...)
+function writefile(path::Union{AbstractString,AbstractPath}, @nospecialize tbl; kw...)
+    io = open(path; write=true)
+    o = writefile(io, path, tbl; kw...)
+    close(io)
+    nothing
 end
-function writefile(::Type{Vector{UInt8}}, path::Union{AbstractPath,AbstractString}, tbl; kw...)
+function writefile(::Type{Vector{UInt8}}, path::Union{AbstractPath,AbstractString}, @nospecialize tbl; kw...)
     io = IOBuffer()
     writefile(io, path, tbl; kw...)
     take!(io)
 end
-writefile(::Type{Vector{UInt8}}, tbl; kw...) = writefile(Vector{UInt8}, "", tbl; kw...)
+writefile(::Type{Vector{UInt8}}, @nospecialize tbl; kw...) = writefile(Vector{UInt8}, "", tbl; kw...)
