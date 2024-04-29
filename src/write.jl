@@ -161,7 +161,10 @@ function Meta.SchemaElement(name::AbstractString, t::ParqDecimal, hasnulls::Bool
 end
 
 function Meta.SchemaElement(name::AbstractString, t::ParqString, hasnulls::Bool=false)
-    Meta.SchemaElement(name, t, hasnulls; logicalType=Meta.StringType())
+    # some readers ignore the logical type for some reason, so we set converted_type also
+    # might be because we are writing old data page headers
+    Meta.SchemaElement(name, t, hasnulls; logicalType=Meta.StringType(),
+                       converted_type=Meta.UTF8)
 end
 
 function Meta.SchemaElement(name::AbstractString, t::ParqDate, hasnulls::Bool=false)
