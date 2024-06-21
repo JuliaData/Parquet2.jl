@@ -94,3 +94,6 @@ function Tables.columns(s::Select{<:ParquetTable})
     clct = useparallel(s.source) ? tcollect : collect
     names(s) |> Map(Symbol) |> Map(n -> n=>Tables.getcolumn(s.source, n)) |> clct |> NamedTuple |> Tables.CopiedColumns
 end
+
+# this is to prevent default select method from calling `columns` and materializing the whole table
+TableOperations.select(t::ParquetTable, names...) = TableOperations.Select{typeof(t),true,names}(t)
