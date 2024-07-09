@@ -906,9 +906,9 @@ end
 writefile(io::IO, path::AbstractPath, @nospecialize tbl; kw...) = writefile(io, string(path), tbl; kw...)
 writefile(io::IO, @nospecialize tbl; kw...) = writefile(io, "", tbl; kw...)
 function writefile(path::Union{AbstractString,AbstractPath}, @nospecialize tbl; kw...)
-    io = open(path; write=true)
-    o = writefile(io, path, tbl; kw...)
-    close(io)
+    open(path; write=true) do io
+        writefile(io, path, tbl; kw...)
+    end
     nothing
 end
 function writefile(::Type{Vector{UInt8}}, path::Union{AbstractPath,AbstractString}, @nospecialize tbl; kw...)
