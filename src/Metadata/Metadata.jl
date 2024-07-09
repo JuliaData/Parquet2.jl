@@ -55,6 +55,12 @@ end
     REPEATED = 2
 end
 
+@thriftstruct struct SizeStatistics <: MetadataType
+    unencoded_byte_array_data_bytes::Union{Nothing,Int64}
+    repetition_level_histogram::Union{Nothing,Vector{Int64}}
+    definition_level_histogram::Union{Nothing,Vector{Int64}}
+end
+
 @thriftstruct struct Statistics <: MetadataType
     max::Union{Nothing,Vector{UInt8}} = nothing
     min::Union{Nothing,Vector{UInt8}} = nothing
@@ -62,6 +68,8 @@ end
     distinct_count::Union{Nothing,Int64} = nothing
     max_value::Union{Nothing,Vector{UInt8}} = nothing
     min_value::Union{Nothing,Vector{UInt8}} = nothing
+    is_max_value_exact::Union{Nothing,Bool} = nothing
+    is_min_value_exact::Union{Nothing,Bool} = nothing
 end
 
 @thriftstruct struct StringType <: MetadataType end
@@ -70,6 +78,7 @@ end
 @thriftstruct struct ListType <: MetadataType end
 @thriftstruct struct EnumType <: MetadataType end
 @thriftstruct struct DateType <: MetadataType end
+@thriftstruct struct Float16Type <: MetadataType end
 @thriftstruct struct NullType <: MetadataType end
 
 @thriftstruct struct DecimalType <: MetadataType
@@ -120,6 +129,7 @@ end
     JSON::Union{Nothing,JsonType} = nothing
     BSON::Union{Nothing,BsonType} = nothing
     UUID::Union{Nothing,UUIDType} = nothing
+    FLOAT16::Union{Nothing,Float16Type} = nothing
 end
 
 @thriftstruct struct SchemaElement <: MetadataType
@@ -206,10 +216,21 @@ end
 
 @thriftstruct struct XxHash <: MetadataType end
 
+@thriftstruct struct BloomFilterHash <: MetadataType
+    XXHASH::XxHash
+end
+
 @thriftstruct struct Uncompressed <: MetadataType end
 
 @thriftstruct struct BloomFilterCompression <: MetadataType
     UNCOMPRESSED::Union{Nothing,Uncompressed}
+end
+
+@thriftstruct struct BloomFilterHeader <: MetadataType
+    numBytes::Int32
+    algorithm::BloomFilterAlgorithm
+    hash::BloomFilterHash
+    compression::BloomFilterCompression
 end
 
 @thriftstruct struct PageHeader <: MetadataType
@@ -255,6 +276,8 @@ end
     statistics::Union{Nothing,Statistics} = nothing
     encoding_stats::Union{Nothing,Vector{PageEncodingStats}} = nothing
     bloom_filter_offset::Union{Nothing,Int64} = nothing
+    bloom_filter_length::Union{Nothing,Int32} = nothing
+    size_statistics::Union{Nothing,SizeStatistics} = nothing
 end
 
 @thriftstruct struct EncryptionWithFooterKey <: MetadataType end
@@ -313,6 +336,8 @@ end
     max_values::Vector{Vector{UInt8}}
     boundary_order::BoundaryOrder
     null_counts::Union{Nothing,Vector{Int64}} = nothing
+    repetition_level_histograms::Union{Nothing,Vector{Int64}} = nothing
+    definition_level_histograms::Union{Nothing,Vector{Int64}} = nothing
 end
 
 @thriftstruct struct AesGcmV1 <: MetadataType
