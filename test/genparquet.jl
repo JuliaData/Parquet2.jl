@@ -1,9 +1,10 @@
-using PythonCall, Dates, UUIDs, DataFrames, Random, BenchmarkTools
+using PythonCall, CondaPkg, Dates, UUIDs, DataFrames, Random, BenchmarkTools
 using Parquet2
 using Parquet2.LightBSON, Parquet2.Transducers, Parquet2.OrderedCollections, Parquet2.JSON3
 
 include("gentables.jl")
 
+#WARN: this is currently fucked because it tries to load these too early and throws a linking error
 const fastparquet = pyimport("fastparquet")
 const pandas = pyimport("pandas")
 const pyarrow = pyimport("pyarrow")
