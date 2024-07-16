@@ -1,4 +1,3 @@
 [deps]
-thrift = ""
 pyarrow = ""
 fastparquet = ""
