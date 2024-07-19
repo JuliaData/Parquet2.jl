@@ -337,9 +337,11 @@ end
         @test Parquet2.DataAPI.refarray(v) == 1:5
     end
 
-    @warn("""
-    Are you absolutely sure you ran the python compat tests?
-    If you didn't and you merge this, you are an asshole who breaks other people's shit.     
-    """)
 end
+
+@warn("""
+Are you absolutely sure you ran the python compat tests?
+If you didn't and you merge this, you are an asshole who breaks other people's shit.     
+""")
+
 

@@ -4,15 +4,15 @@ using Parquet2.LightBSON, Parquet2.Transducers, Parquet2.OrderedCollections, Par
 
 include("gentables.jl")
 
-#WARN: this is currently fucked because it tries to load these too early and throws a linking error
+#WARN: this is currently fucked because fuck knows why
+#=
 const fastparquet = pyimport("fastparquet")
 const pandas = pyimport("pandas")
 const pyarrow = pyimport("pyarrow")
 const pyarrowq = pyimport("pyarrow.parquet")
-
-# these are Python stdlibs so they should always be present
 const pyuuid = pyimport("uuid")
 const pydecimal = pyimport("decimal")
+=#
 
 
 # this is slow but reliable
