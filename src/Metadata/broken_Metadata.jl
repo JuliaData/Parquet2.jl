@@ -1,3 +1,15 @@
+#====================================================================================================
+       WARNING
+
+My thrift writer is broken and using the new metadata format produces what pyarrow claims is
+invalid thrift.  This is despite my reader being able to read back both thrift produced by other
+writers and its own thrift perfectly fine.  Other readers seem able to read the old metadata
+format just fine (that's the one currently being used).
+
+At this point the prospects for figuring out what's wrong are pretty grim, I'd have to do some kind
+of careful introspection of the buffers using somebody elses writer.  As of writing I've been
+unable to figure out why it's corrupt, so we are stuck with the old metadata format.
+====================================================================================================#
 module Metadata
 
 using Thrift2

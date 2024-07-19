@@ -1,4 +1,5 @@
-import Pkg; Pkg.activate(joinpath(@__DIR__,"devenv"))
+#import Pkg; Pkg.activate(joinpath(@__DIR__,"devenv"))
+using Test, PythonCall, CondaPkg
 #====================================================================================================
        pytests.jl
 
@@ -6,9 +7,22 @@ These are unit tests utilizing Python dependencies.  These do not run in CI/CD b
 be run locally to ensure Parquet2 output is correct.
 
 Should be runnable after instantiating the environment in `devenv`
-====================================================================================================#
 
-using Parquet2: Dataset, writefile
+WARN: this environment is currently royally fucked becuase it always seems to fail to link its
+libraries.  The horrible hack I have around this is: start julia in devenv, using PythonCall,
+then copy and paste
+
+const fastparquet = pyimport("fastparquet")
+const pandas = pyimport("pandas")
+const pyarrow = pyimport("pyarrow")
+const pyarrowq = pyimport("pyarrow.parquet")
+const pyuuid = pyimport("uuid")
+const pydecimal = pyimport("decimal")
+
+Don't know how to get around this right now and too frustrated to try.
+
+And no it also does not work with refs, that's not the problem.
+====================================================================================================#
 
 include("genparquet.jl")
 include("utils.jl")
