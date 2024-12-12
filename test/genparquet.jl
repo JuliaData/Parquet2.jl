@@ -4,15 +4,12 @@ using Parquet2.LightBSON, Parquet2.Transducers, Parquet2.OrderedCollections, Par
 
 include("gentables.jl")
 
-#WARN: this is currently fucked because fuck knows why
-#=
 const fastparquet = pyimport("fastparquet")
 const pandas = pyimport("pandas")
 const pyarrow = pyimport("pyarrow")
 const pyarrowq = pyimport("pyarrow.parquet")
 const pyuuid = pyimport("uuid")
 const pydecimal = pyimport("decimal")
-=#
 
 
 # this is slow but reliable

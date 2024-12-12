@@ -1,4 +1,4 @@
-using Dates, UUIDs, Random, PooledArrays, OrderedCollections, JSON3, Transducers
+using Dates, UUIDs, Random, PooledArrays, OrderedCollections, JSON3, Transducers, StableRNGs
 
 
 rand_len_string(rng::AbstractRNG, ℓ=rand(rng,0:16)) = randstring(rng, ℓ)
@@ -33,7 +33,7 @@ function standard_test_table(N::Integer=500)
           )
 end
 
-function random_test_table(N::Integer=500, rng::AbstractRNG=MersenneTwister(999))
+function random_test_table(N::Integer=500, rng::AbstractRNG=StableRNG(999))
     tbl = (floats=randn(rng, N),
            floats_missing=rand_missing(rng, randn(rng, N)),
            ints=rand(rng, -1000:1000, N),
