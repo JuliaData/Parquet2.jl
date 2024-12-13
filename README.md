@@ -10,10 +10,10 @@ format](https://github.com/apache/parquet-format).
 
 
 > [!IMPORTANT]
-> While Parquet2.jl *is* maintained, no new features are planned.  We suggest also considering
+> ⚠ While Parquet2.jl *is* maintained, no new features are planned.  We suggest also considering
 > [DuckDB.jl](https://github.com/duckdb/duckdb) which is backed by a mature and well-maintained C++
 > library and has query support (see also [QuackIO.jl](https://github.com/JuliaAPlavin/QuackIO.jl)
-> for a simple convenience wrapper of this).
+> for a simple convenience wrapper of this). ⚠
 
 
 ## Installation
