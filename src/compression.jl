@@ -8,14 +8,15 @@ function getcompressor(c::Meta.CompressionCodec)
     if c == Meta.UNCOMPRESSED
         identity
     elseif c == Meta.SNAPPY
-        Snappy.compress ∘ Vector
+        v -> encode(SnappyEncodeOptions(), Vector(v))
     elseif c == Meta.GZIP
-        v -> transcode(GzipCompressor, Vector(v))
+        v -> encode(GzipEncodeOptions(), Vector(v))
     elseif c == Meta.ZSTD
-        v -> transcode(ZstdCompressor, Vector(v))
+        v -> encode(ZstdEncodeOptions(), Vector(v))
     elseif c == Meta.LZ4_RAW
         # we don't currently support but this allows loading as empty col
         v -> throw(ArgumentError("lz4 compression codec not yet implemented"))
+        # v -> encode(LZ4BlockEncodeOptions(), Vector(v))
     else
         throw(ArgumentError("compression codec $c is unsupported"))
     end
@@ -31,14 +32,13 @@ function getdecompressor(c::Meta.CompressionCodec)
     if c == Meta.UNCOMPRESSED
         identity
     elseif c == Meta.SNAPPY
-        Snappy.uncompress ∘ Vector
+        v -> decode(SnappyCodec(), Vector(v))
     elseif c == Meta.GZIP
-        v -> transcode(GzipDecompressor, Vector(v))
+        v -> decode(GzipCodec(), Vector(v))
     elseif c == Meta.ZSTD
-        v -> transcode(ZstdDecompressor, Vector(v))
+        v -> decode(ZstdCodec(), Vector(v))
     elseif c == Meta.LZ4_RAW
-        lz4_decompress ∘ Vector
-        #v -> transcode(LZ4SafeDecompressor, Vector(v))
+        v -> decode(LZ4BlockCodec(), Vector(v))
     else
         throw(ArgumentError("compression codec $c is unsupported"))
     end
