@@ -24,21 +24,21 @@ end
 getcompressor(c::Integer) = getcompressor(Meta.CompressionCodec(c))
 
 """
-    getdecompressor(n::Union{Integer,Meta.CompressionCodec})
+    getdecompressor(c::Meta.CompressionCodec)
 
-Get the function `𝒻(::AbstractVector{UInt8})::AbstractVector{UInt8}` for decompressing data from codec `n`.
+Get decoder that implement `ChunkCodecCore.try_decode!` for decompressing data from codec `c`.
 """
 function getdecompressor(c::Meta.CompressionCodec)
     if c == Meta.UNCOMPRESSED
-        identity
+        NoopCodec()
     elseif c == Meta.SNAPPY
-        v -> decode(SnappyCodec(), Vector(v))
+        SnappyCodec()
     elseif c == Meta.GZIP
-        v -> decode(GzipCodec(), Vector(v))
+        GzipCodec()
     elseif c == Meta.ZSTD
-        v -> decode(ZstdCodec(), Vector(v))
+        ZstdCodec()
     elseif c == Meta.LZ4_RAW
-        v -> decode(LZ4BlockCodec(), Vector(v))
+        LZ4BlockCodec()
     else
         throw(ArgumentError("compression codec $c is unsupported"))
     end
