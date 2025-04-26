@@ -732,8 +732,8 @@ function decompressedpageview(𝒻, p::Page, v::AbstractVector=view(p))
         if !iszero(k)
             copyto!(dst, 1, v, 1, k)
         end
-        v = view(v, k+1:lastindex(v))
-        decode!(𝒻, view(dst, k+1:lastindex(dst)), v)
+        v = view(v, (k+1):lastindex(v))
+        decode!(𝒻, view(dst, (k+1):lastindex(dst)), v)
     else
         decode!(𝒻, dst, v)
     end
