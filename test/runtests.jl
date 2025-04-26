@@ -50,6 +50,39 @@ Parquet2.jl Unit Tests:
         @testset "pyarrow" begin
             table_compare(tbl, testload(:compressed_pyarrow; eager_page_scanning=false))
         end
+        # Test edge case where DataPageHeaderV2 is used
+        # but no data needs to be compressed.
+        # The behavior of pyarrow changed in v20
+        # Ref: https://github.com/apache/arrow/pull/45367
+        # This data was generated with the script from:
+        # https://github.com/apache/parquet-testing/pull/71
+        # This was ran on pyarrow v19.0.1 and the v20.0.0 RC2.
+        #=
+            import pyarrow as pa
+            import pyarrow.parquet as pq
+
+            # Create an array of 10 null values with integer type
+            data = [None] * 10
+            int_column = pa.array(data, type=pa.int32())
+
+            # Create a table with one column
+            table = pa.Table.from_arrays([int_column], names=['data'])
+
+            # Write the table to a parquet file with specified settings
+            pq.write_table(
+                table,
+                'null_integers.parquet',
+                compression='zstd',  # Zstandard compression
+                data_page_version='2.0'  # Explicitly set DataPageV2
+            )
+        =#
+        tbl = (;data=Vector{Union{Missing,Int32}}(missing, 10),)
+        @testset "pyarrow v19 page v2" begin
+            table_compare(tbl, testload(:pyarrow_v19_page_v2_empty))
+        end
+        @testset "pyarrow v20 page v2" begin
+            table_compare(tbl, testload(:pyarrow_v20_page_v2_empty))
+        end
     end
 
     @testset "extratypes_fastparquet" begin

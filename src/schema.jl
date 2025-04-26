@@ -710,8 +710,9 @@ are not compressed.  For the old data page format, this simply decompresses
 the entire buffer.
 """
 function decompressedpageview(𝒻, p::Page, v::AbstractVector=view(p))
-    io = IOBuffer()
+    dst = Vector{UInt8}(undef, nbytes(p))
     if p.header isa DataPageHeader && p.header.nbytesdef ≥ 0
+        # This is a `DataPageHeaderV2`
         # WARN: apparently at some point I thought this block was needed,
         # but it was causing problems and removing it seems to work...
         # this would imply that these pages just don't get compressed which also makes no sense
@@ -719,16 +720,24 @@ function decompressedpageview(𝒻, p::Page, v::AbstractVector=view(p))
         #if encoding(p) == Meta.RLE_DICTIONARY
         #    return p.header.iscompressed ? 𝒻(v) : v
         #end
-        k = p.header.nbytesrep
-        k > 0 && write(io, view(v, 1:k))
-        k′ = p.header.nbytesdef
-        defs = view(v, (k+1):(k+k′))
-        isempty(defs) || write(io, defs)
-        k += k′ + 1
-        v = view(v, k:lastindex(v))
+        # This check is required to be compatible with pyarrow v20
+        # Ref: https://github.com/apache/arrow/pull/45367
+        if !p.header.iscompressed
+            𝒻 = NoopCodec()
+        end
+        p.header.nbytesrep ≥ 0 || throw(ArgumentError("unexpected negative repetition_levels_byte_length"))
+        k = p.header.nbytesrep + p.header.nbytesdef
+        # copyto! will safely error if the previous addition overflows
+        # or is out of bounds.
+        if !iszero(k)
+            copyto!(dst, 1, v, 1, k)
+        end
+        v = view(v, k+1:lastindex(v))
+        decode!(𝒻, view(dst, k+1:lastindex(dst)), v)
+    else
+        decode!(𝒻, dst, v)
     end
-    write(io, 𝒻(v))
-    take!(io)
+    dst
 end
 
 
@@ -744,7 +753,7 @@ struct ColumnData{𝒮<:ParquetBitsType}
     encodings::Vector{Meta.Encoding}
     pages::Vector{Page}
     compression_codec::Meta.CompressionCodec
-    decompressor::Function
+    decompressor::Any # implements `ChunkCodecCore.try_decode!`
     compressor::Function
 end
 
@@ -1119,8 +1128,6 @@ endindex(pl::PageLoader) = endindex(pl.page)
 nbytes(pl::PageLoader) = nbytes(pl.page)
 
 Base.view(pl::PageLoader)::AbstractVector{UInt8} = view(pl.view, (1+pl.δ[]):length(pl.view))
-
-decompressedview(pl::PageLoader) = pl.column.decompressor(view(pl))
 
 maxreplevel(pl::PageLoader) = maxreplevel(pl.column)
 maxdeflevel(pl::PageLoader) = maxdeflevel(pl.column)

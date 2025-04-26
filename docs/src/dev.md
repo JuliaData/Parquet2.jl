@@ -71,13 +71,6 @@ to bypass the GC entirely which is mostly handled by
 ## Wanted Features
 These are all considered "low priority" but would be nice to have.
 
-### eliminate extra allocations for newer page headers
-Currently we get extra allocations in the presence of `DataPageHeaderV2` because in those cases only
-part of the page is compressed, and currently that part is getting decompressed and concatenated
-with a view of the "levels".  Unfortunately the only options for eliminating this are either
-splitting the `PageLoader` buffers permanently (probably not going to happen) or using
-`TranscodingStreams.jl` to write to a pre-allocated buffer (requires fixes to Snappy.jl).
-
 ### more complete introspection API
 Some of the nice features I had early on while still mostly implemented stopped having a nice public
 API as the package evolved.  In particular it's a bit annoying to dig into the details of serialized
