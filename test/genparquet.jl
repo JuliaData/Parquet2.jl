@@ -130,7 +130,7 @@ end
 function save_compressed_pyarrow(tbl=random_test_table())
     df = to_pandas(tbl)
     pyarrowq.write_table(pyarrow.Table.from_pandas(df), testfilename(:compressed_pyarrow), version="2.6",
-                         compression=_compression_arg(tbl, ["LZ4", "SNAPPY", "GZIP", "ZSTD"]),
+                         compression=_compression_arg(tbl, ["LZ4", "SNAPPY", "GZIP", "ZSTD", "BROTLI"]),
                         )
 end
 

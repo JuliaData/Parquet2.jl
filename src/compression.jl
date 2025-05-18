@@ -11,6 +11,8 @@ function getcompressor(c::Meta.CompressionCodec)
         v -> encode(SnappyEncodeOptions(), Vector(v))
     elseif c == Meta.GZIP
         v -> encode(GzipEncodeOptions(), Vector(v))
+    elseif c == Meta.BROTLI
+        v -> encode(BrotliEncodeOptions(), Vector(v))
     elseif c == Meta.ZSTD
         v -> encode(ZstdEncodeOptions(), Vector(v))
     elseif c == Meta.LZ4_RAW
@@ -35,6 +37,8 @@ function getdecompressor(c::Meta.CompressionCodec)
         SnappyCodec()
     elseif c == Meta.GZIP
         GzipCodec()
+    elseif c == Meta.BROTLI
+        BrotliCodec()
     elseif c == Meta.ZSTD
         ZstdCodec()
     elseif c == Meta.LZ4_RAW
