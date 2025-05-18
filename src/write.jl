@@ -673,7 +673,7 @@ or `ColumnOption`.  See [`ColumnOption`](@ref) for details.
 - `npages` (`1`): The number of pages to write.  Some parquet readers are more efficient at reading multiple pages
     for large numbers of columns, but for the most part there's no reason to change this.
 - `compression_codec` (`:snappy`): Compression codec to use.  Available options are `:uncompressed`,
-    `:snappy`, `:gzip` and `:zstd`.
+    `:snappy`, `:gzip`, `:brotli`, and `:zstd`.
 - `column_metadata` (`Dict()`): Additional metadata for specific columns.  This works the same way as file-level
     `metadata` and must be a dictionary with string keys and values.  Can be accessed from a written file by
     calling [`Parquet2.metadata`](@ref) on column objects.

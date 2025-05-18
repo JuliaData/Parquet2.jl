@@ -1,5 +1,7 @@
 #import Pkg; Pkg.activate(joinpath(@__DIR__,"devenv"))
 using Test, PythonCall, CondaPkg
+using QuackIO: QuackIO
+using Tables: columntable
 #====================================================================================================
        pytests.jl
 
@@ -46,4 +48,16 @@ end
     for _ ∈ 1:3
         py_compare_fastparquet(random_test_table())
     end
+end
+
+@testset "QuackIO codec $c" for c ∈ [:uncompressed, :snappy, :gzip, :zstd, :brotli]
+        tbl = (;a=rand(1:100, 10000), b=rand(10000))
+        path = tempname()
+        qpath = tempname()
+        QuackIO.write_table(qpath, tbl; format=:parquet, compression=c)
+        writefile(path, tbl; compression_codec=c)
+        table_compare(tbl, QuackIO.read_parquet(columntable, path))
+        table_compare(tbl, QuackIO.read_parquet(columntable, qpath))
+        table_compare(tbl, Dataset(path))
+        table_compare(tbl, Dataset(qpath))
 end
