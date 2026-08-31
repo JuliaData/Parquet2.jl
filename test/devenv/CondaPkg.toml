@@ -1,3 +1,6 @@
 [deps]
 pyarrow = ""
 fastparquet = ""
+# pandas 3 changed default string/nullable dtypes, breaking the pandas->Julia
+# conversion helpers in genparquet.jl
+pandas = "<3"

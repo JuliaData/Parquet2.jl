@@ -1,23 +1,26 @@
 
-BitIntegers.@define_integers 96
-
-
 """
-    decompose(x::UInt96)
+    Int96Timestamp
 
-Decompose the `UInt96` into a `UInt64` (the first 8 bytes) and a
-`UInt32` (the last 4 bytes).  This is needed because of the way
-the legacy 96-bit timestamps are stored.
+The value of the deprecated int96 parquet physical type, exactly as stored in the file.
+The getter methods are `nanosecond_of_day(x)::Int64` and `julian_day(x)::Int32`
+Different parquet readers and writers have different interpretations on what these mean,
+so good luck if you are trying to use this.
 """
-function decompose(x::UInt96)
-    r = Ref(x)
-    GC.@preserve x begin
-        ϖ = pointer_from_objref(r)
-        a = unsafe_load(convert(Ptr{UInt64}, ϖ))
-        b = unsafe_load(convert(Ptr{UInt32}, ϖ)+8)
-    end
-    a, b
+struct Int96Timestamp
+    lo::UInt32
+    mid::UInt32
+    hi::UInt32
 end
+
+nanosecond_of_day(x::Int96Timestamp) = (UInt64(x.lo) | (UInt64(x.mid) << 32))%Int64
+julian_day(x::Int96Timestamp) = x.hi%Int32
+
+function Int96Timestamp(ns::Int64, d::Int32)
+    Int96Timestamp(ns%UInt32, (ns>>>32)%UInt32, d%UInt32)
+end
+
+Base.Broadcast.broadcastable(x::Int96Timestamp) = Ref(x)
 
 
 """
@@ -61,7 +64,7 @@ struct ParqInt64 <: ParquetBitsType end
 juliatype(::ParqInt64)::Type{Int64} = Int64
 
 struct ParqInt96 <: ParquetBitsType end
-juliatype(::ParqInt96) = UInt96
+juliatype(::ParqInt96) = Int96Timestamp
 
 # for inferring type from Meta.LogicalType
 function ParqInt(t::Meta.IntType)
@@ -74,8 +77,6 @@ function ParqInt(t::Meta.IntType)
             ParqInt32()
         elseif t.bitWidth == 64
             ParqInt64()
-        elseif t.bitWidth == 96
-            ParqInt96()
         else
             throw(ArgumentError("got metadata describing integers with invalid bit width: $(t.bitWidth)"))
         end
@@ -88,8 +89,6 @@ function ParqInt(t::Meta.IntType)
             ParqUInt32()
         elseif t.bitWidth == 64
             ParqUInt64()
-        elseif t.bitWidth == 96
-            ParqUInt96()
         else
             throw(ArgumentError("got metadata describing integers with invalid bit width: $(t.bitWidth)"))
         end
@@ -184,13 +183,6 @@ ParqDateTime(t::Meta.TimestampType) = ParqDateTime(_parq_timetype_exponent(t))
 
 Dates.DateTime(pdt::ParqDateTime, x) = unix2datetime(x*10.0^pdt.exponent)
 
-function Dates.DateTime(pdt::ParqDateTime, x::UInt96)
-    a, b = decompose(x)
-    d = Date(1970,1,1) - Day(2440588) + Day(b)  # who the fuck knows
-    t = Time(0) + Millisecond(round(Int, a*10.0^(-6)))
-    DateTime(d, t)
-end
-
 # note that these have a normal base type but it doesn't matter which
 struct ParqMissing <: ParquetLogicalType end
 juliatype(::ParqMissing)::Type{Missing} = Missing
@@ -259,8 +251,6 @@ function parqtype(t::Type;
             ParqInt32()
         elseif t <: Int64
             ParqInt64()
-        elseif t <: Int96
-            ParqInt96()
         end
     elseif t <: DecFP.DecimalFloatingPoint
         ParqDecimal(decimal_scale, decimal_precision)
@@ -397,8 +387,9 @@ of the parquet specification.
 """
 function parqtype(s::Meta.SchemaElement;
                   support_legacy::Bool=true)
-    if support_legacy && thriftget(s, :type, nothing) == Meta.INT96
-        return ParqDateTime(nothing)
+    # int96 is always read as the raw Int96Timestamp
+    if thriftget(s, :type, nothing) == Meta.INT96
+        return ParqInt96()
     end
     isnothing(s.logicalType) && return _legacy_parqtype(s)
     t = _thrift_extract_from_union(s.logicalType)

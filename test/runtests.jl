@@ -90,7 +90,13 @@ Parquet2.jl Unit Tests:
         tbl = Tables.Columns(ds)
         dct = make_json_dicts(1)[1]
         @test all(==(dct), tbl.jsons)
-        @test tbl.jvm_timestamps == [DateTime(2022,3,8) + Day(i) + Minute(1) for i ∈ 0:4]
+        # deprecated int96 timestamps are read raw; interpreting them is up to the user
+        # See https://github.com/apache/arrow-rs/issues/7220 for some
+        # examples of how you can choose to interpret them.
+        @test tbl.jvm_timestamps == [Parquet2.Int96Timestamp(
+            Int64(Dates.value(Nanosecond(Minute(1)))),
+            Int32(2440588 + Dates.value(Date(2022,3,8) + Day(i) - Date(1970,1,1))),
+        ) for i ∈ 0:4]
         # note that fastparquet outputs these not as strings but arrays
         vs = [b"a\0\0\0\0", b"ab\0\0\0", b"abc\0\0", b"abcd\0", b"abcde"]
         @test tbl.fixed_strings == vs
@@ -139,6 +145,29 @@ Parquet2.jl Unit Tests:
         @test tbl.A == ["test1", "test2"]
         @test tbl.id == [1, 2]
         @test tbl.Date == [Date(2020,1,1), Date(2020,1,2)]
+    end
+
+    @testset "int96_from_spark" begin
+        # from https://github.com/apache/parquet-testing/blob/6e851ddd768d6af741c7b15dc594874399fc3cff/data/int96_from_spark.parquet
+        # contains the deprecated int96 timestamps as written by spark
+        ds = Dataset(joinpath(@__DIR__, "data", "int96_from_spark.parquet"))
+        a = Parquet2.load(ds, "a")
+        @test eltype(a) == Union{Missing,Parquet2.Int96Timestamp}
+        # the first four rows match the microsecond values documented in int96_from_spark.md
+        # https://github.com/apache/parquet-testing/blob/6e851ddd768d6af741c7b15dc594874399fc3cff/data/int96_from_spark.md
+        # 1704141296123456, 1704070800000000, 253402225200000000, 1735599600000000, null, 9089380393200000000
+        ns_per_day = 24*60*60*Int64(10)^9
+        reference_micros = [1704141296123456, 1704070800000000, 253402225200000000, 1735599600000000, missing, 9089380393200000000]
+        for i in 1:4
+            local ns = Parquet2.nanosecond_of_day(a[i])
+            local d = Parquet2.julian_day(a[i])
+            @test ns + widemul(ns_per_day, d - 2440588) == widemul(reference_micros[i], Int64(1000))
+        end
+        @test isequal(a[5], missing)
+        # the last row (written for 290000-12-31T01:00:00+02:00) overflowed on write,
+        # I just don't know how they managed to design a timestamp system to use 96 bits instead of the regular 64 bits
+        # (presumably to avoid overflow), and still manage to have overflow errors.
+        @test a[6] == Parquet2.Int96Timestamp(Int64(-32509551616000), Int32(-105862232))
     end
 
     @testset "read_modes" begin

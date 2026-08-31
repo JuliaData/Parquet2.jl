@@ -21,6 +21,7 @@ function convertvalue(pt::ParquetBitsType, x)
         convert(jt, x)
     end
 end
+convertvalue(::ParqInt96, x::Int96Timestamp) = x
 convertvalue(::ParqString, x::AbstractVector{UInt8}) = String(x)
 # one needs to be careful here because String steals data
 convertvalue(::ParqString, x::Vector{UInt8}) = String(x)
@@ -471,6 +472,8 @@ function _defaultvalue(c::Column)
     jt = juliatype(c)
     if jt <: DecFP.DecimalFloatingPoint
         jt(0.0)
+    elseif juliabasetype(c) === Int96Timestamp
+        Int96Timestamp(0, 0, 0)
     else
         jt(zero(juliabasetype(c)))
     end
