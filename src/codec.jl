@@ -272,12 +272,12 @@ function Base.iterate(hi::HybridIterator{𝒯}, s::HybridState=HybridState(hi)) 
     s.k - hi.k₀ < hi.nbytes || return nothing
 
     h, k = leb128decode(UInt32, hi.v, s.k)
-    h = Int(h)
+    h = Int64(h)  # not `Int`: a large run header overflows on 32-bit
 
     h == 0 && return nothing
 
     if iseven(h)
-        η = min(h >> 1, hi.ℓ - s.λ)  # run length
+        η = Int(min(h >> 1, hi.ℓ - s.λ))  # run length
         δ = cld(hi.width, 8)
         x = readfixed(hi.v, 𝒯, δ, k)
         k += δ
@@ -285,10 +285,10 @@ function Base.iterate(hi::HybridIterator{𝒯}, s::HybridState=HybridState(hi)) 
     else
         h = h >> 1
         η = 8h*hi.width  # number of *bits* of upcoming bitpack
-        ℓ = min(hi.ℓ - s.λ, 8h)  # length in number of values of upcoming bitpack
+        ℓ = Int(min(hi.ℓ - s.λ, 8h))  # length in number of values of upcoming bitpack
         δ = cld(η, 8)  # number of *bytes* of upcoming bitpack
-        k′ = min(length(hi.v), k+δ-1)
-        bp = BitUnpackVector{𝒯}(view(hi.v, k:k′), hi.width, min(hi.ℓ - s.λ, 8h))
+        k′ = Int(min(length(hi.v), k+δ-1))
+        bp = BitUnpackVector{𝒯}(view(hi.v, k:k′), hi.width, ℓ)
         k = k′ + 1
         (bp, HybridState(s.λ + ℓ, k))
     end
