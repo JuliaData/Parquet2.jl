@@ -7,7 +7,7 @@ Module for reading and writing binary data in the Apache
 module Parquet2
 
 using Transducers, Tables, Dates, UUIDs, Mmap, StaticArrays, AbstractTrees, DataAPI, FilePathsBase, TableOperations
-using BitIntegers, Thrift2, FillArrays, OrderedCollections, DecFP, JSON3, LightBSON, WeakRefStrings
+using Thrift2, FillArrays, OrderedCollections, DecFP, JSON3, LightBSON, WeakRefStrings
 #compression codecs
 using ChunkCodecLibSnappy, ChunkCodecLibZlib, ChunkCodecLibBrotli, ChunkCodecLibZstd, ChunkCodecLibLz4
 using ChunkCodecCore: ChunkCodecCore, encode, decode!, NoopCodec

@@ -27,9 +27,10 @@ Dataset(str::AbstractString; kw...)
 
 ### Keyword Arguments
 The following keyword arguments are applicable for the dataset as a whole:
-- `support_legacy` (`true`): Some parquet writers take bizarre liberties with the metadata, in particular
-    many JVM-based writers use a specialized `UInt96` encoding of timestamps even though this is not described
-    by the metadata.  When this option is `false` the metadata will be interpreted strictly.
+- `support_legacy` (`true`): Currently has no effect.  Columns of the deprecated int96 physical type
+    (used by many JVM-based writers for timestamps) are always read as [`Int96Timestamp`](@ref),
+    which stores the day number and nanosecond fields exactly as they appear in the file.
+    The interpretation of these values depends on the writer package and its configuration and version.
 - `use_mmap` (`true`): Whether to use memory mapping for reading the file.  Only applicable for files on the
     local file system.  In some cases enabling this can drastically increase read performance.
 - `mmap_shared` (`true`): Whether memory mapped buffers can be shared with other processes.  See documentation
