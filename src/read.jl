@@ -1,6 +1,6 @@
 
 # element type of byte arrays in parquet columns
-const ByteArrayView = SubArray{UInt8,1,Vector{UInt8},Tuple{UnitRange{Int64}},true}
+const ByteArrayView = SubArray{UInt8,1,Vector{UInt8},Tuple{UnitRange{Int}},true}
 
 """
     convertvalue(pt::ParquetType, x)
@@ -487,13 +487,14 @@ function outputvector(c::Column, n::Integer=nvalues(c))
     jt = juliamissingtype(c)
     if jt >: Missing
         t = nonmissingtype(jt)
-        if isbitstype(t)
+        if t <: StaticVector
+            # don't specify further than StaticVector to avoid conversion catastrophes
+            # must precede `isbitstype`: on 32-bit `SVector{N,UInt8}` is a bits type
+            Vector{Union{Missing,StaticVector}}(undef, n)
+        elseif isbitstype(t)
             o = Vector{jt}(undef, n)
             o .= _defaultvalue(c)
             o
-        elseif t <: StaticVector
-            # don't specify further than StaticVector to avoid conversion catastrophes
-            Vector{Union{Missing,StaticVector}}(undef, n)
         else
             # in this case we can use isassigned to determine if null
             Vector{jt}(undef, n)

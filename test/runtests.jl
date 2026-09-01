@@ -363,6 +363,24 @@ end
         @test isnothing(close(ds))  # just testing to ensure no crash
     end
 
+    # regression tests for bugs that only manifest where `Int` is not `Int64`
+    @testset "word_size" begin
+        @test Parquet2.encodevalue(Parquet2.ParqDateTime(-3), Parquet2.ParqInt64(),
+                                   DateTime(1970,1,1,0,1)) isa Int64
+        @test Parquet2.encodevalue(Parquet2.ParqTime(-3), Parquet2.ParqInt64(), Time(1)) isa Int64
+
+        # post-2038 timestamps overflow a 32-bit millisecond count
+        tbl = (ts=[DateTime(2038,1,20), DateTime(1970,1,1)],)
+        ds = Dataset(writefile(Vector{UInt8}, tbl))
+        @test Tables.columntable(ds).ts == tbl.ts
+
+        # `SVector{N,UInt8}` is a concrete bits type on 32-bit
+        c = Parquet2.Column(testload(:extra_types_fastparquet)[1], "fixed_strings")
+        o = Parquet2.outputvector(c)
+        @test length(o) == Parquet2.nvalues(c)
+        @test eltype(o) >: Missing
+    end
+
     @testset "PooledVector" begin
         v = Parquet2.PooledVector([1, 2, 3, 4], [missing, 0, 1, 2, 3])
         @test v ≐ [missing, 1, 2, 3, 4]

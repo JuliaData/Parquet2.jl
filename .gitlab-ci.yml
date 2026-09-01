@@ -14,6 +14,17 @@ test:  # latest test
   image: julia
   <<: *test_definition
 
+test:x86:  # 32-bit test
+  image: i386/debian:bookworm
+  variables:
+    JULIA_VERSION: "1.10.12"
+  before_script:
+    - apt-get update -qq && apt-get install -y --no-install-recommends curl ca-certificates
+    - curl -fsSL "https://julialang-s3.julialang.org/bin/linux/x86/${JULIA_VERSION%.*}/julia-${JULIA_VERSION}-linux-i686.tar.gz" | tar -xz -C /opt
+    - export PATH="/opt/julia-${JULIA_VERSION}/bin:$PATH"
+  script:
+    - julia -e 'using Pkg; Pkg.add(path="."); Pkg.test("Parquet2")'
+
 pages:
   image: julia
   stage: deploy
