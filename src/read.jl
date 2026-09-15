@@ -40,7 +40,7 @@ convertvalue(::ParqString, x::SubArray{UInt8,1}) = WeakRefString(pointer(parent(
 # ensure this doesn't try to do something crazy
 convertvalue(::ParqFixedByteArray, v::StaticArray) = v
 
-convertvalue(::ParqJSON, x::AbstractVector{UInt8}) = JSON3.read(x, Union{Dict{String,Any},Vector{Any}})
+convertvalue(::ParqJSON, x::AbstractVector{UInt8}) = JSON.parse(x; dicttype=Dict{String,Any})
 convertvalue(pt::ParqJSON, x::AbstractString) = convertvalue(pt, codeunits(x))
 
 # unfortunately LightBSON requires us to make this into a regular Vector
