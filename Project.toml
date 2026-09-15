@@ -1,7 +1,7 @@
 name = "Parquet2"
 uuid = "98572fba-bba0-415d-956f-fa77e587d26d"
 authors = ["Expanding Man <savastio@protonmail.com> and contributors"]
-version = "0.2.35"
+version = "0.2.36"
 
 [deps]
 AbstractTrees = "1520ce14-60c1-5f80-bbc7-55ef81b5835c"
