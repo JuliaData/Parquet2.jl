@@ -78,7 +78,7 @@ Dataset(filename; parallel_page_loading=(col1=true,))
 writefile(filename; npages=Dict("col1"=>2, "col2"=>3))
 
 # `col1` will use snappy compression, all other columns will use zstd
-writefile(filename; compression_codec=Parquet2.ColumnOption((col1=:snappy), :zstd))
+writefile(filename; compression_codec=Parquet2.ColumnOption((col1=:snappy,), :zstd))
 
 # All dictionary columns will be encoded as BSON
 writefile(filename; bson_columns=Dict(AbstractDict=>true))
@@ -95,7 +95,7 @@ function ColumnOption(val, default::𝒯) where {𝒯}
     ColumnOption{𝒯}(Dict{Set{String},𝒯}(), Dict{Set{Type},𝒯}(), val)
 end
 function ColumnOption(nt::NamedTuple, default::𝒯) where {𝒯}  # in this case keys are column names
-    names = Dict{Set{String},𝒯}(Set([string(k)])=>convert(𝒯, v) for (k,v) ∈ nt)
+    names = Dict{Set{String},𝒯}(Set([string(k)])=>convert(𝒯, v) for (k,v) ∈ pairs(nt))
     ColumnOption{𝒯}(names, Dict{Set{Type},𝒯}(), default)
 end
 function ColumnOption(dct::AbstractDict, default::𝒯) where {𝒯}
