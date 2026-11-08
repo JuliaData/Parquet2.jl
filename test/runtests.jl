@@ -342,6 +342,11 @@ end
         @test minimum(stats) == 0.0
         @test maximum(stats) == 1.0
         @test Parquet2.ndistinct(stats) == 5
+
+        # a column order for each column, without which other readers ignore the minima and maxima
+        orders = ds.meta_orig.column_orders
+        @test length(orders) == length(Tables.columnnames(o))
+        @test all(c -> c.TYPE_ORDER isa Parquet2.Meta.TypeDefinedOrder, orders)
     end
 
     # see https://github.com/JuliaFolds/Transducers.jl/issues/524
