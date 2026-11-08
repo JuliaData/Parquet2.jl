@@ -328,6 +328,12 @@ end
         @test o.default ≡ :zstd
         @test Parquet2.ColumnOption((col1=true,), false).names == Dict(Set(["col1"])=>true)
 
+        # a `Pair` is the `Dict` of that one entry, with any key a `Dict` takes
+        @test Parquet2.ColumnOption("col1"=>true, false).names == Dict(Set(["col1"])=>true)
+        @test Parquet2.ColumnOption(:col1=>true, false).names == Dict(Set(["col1"])=>true)
+        po = Parquet2.ColumnOption(AbstractDict=>true, false)
+        @test isempty(po.names) && po.types == Dict(Set([AbstractDict])=>true) && po.default ≡ false
+
         tbl = standard_test_table(5)
         v = writefile(Vector{UInt8}, tbl; column_metadata=(ints=Dict("mac"=>"mcdonald"),),
                       compression_codec=(floats=:gzip,), npages=(strings=2,))

@@ -121,6 +121,7 @@ function ColumnOption(dct::AbstractDict, default::𝒯) where {𝒯}
     end
     ColumnOption{𝒯}(names, types, default)
 end
+ColumnOption(p::Pair, default) = ColumnOption(Dict(p), default)
 function ColumnOption(cols::AbstractVector{<:AbstractString}, default::Bool)
     ColumnOption(Dict(cols=>!default), default)
 end
