@@ -232,9 +232,12 @@ _created_by_string() = "Parquet2.jl"
 
 function Meta.FileMetaData(sch::AbstractVector{Meta.SchemaElement}, rgs::AbstractVector{Meta.RowGroup}, nrows::Integer;
                            metadata::AbstractDict=Dict())
+    # one per leaf column; without it, readers must ignore the `min_value` and `max_value` of the statistics
+    orders = [Meta.ColumnOrder(TYPE_ORDER=Meta.TypeDefinedOrder()) for s ∈ sch if isnothing(s.num_children)]
     Meta.FileMetaData(version=2, schema=sch, num_rows=nrows, row_groups=rgs,
                       created_by=_created_by_string(),
                       key_value_metadata=(isempty(metadata) ? nothing : pack_thrift_metadata(metadata)),
+                      column_orders=orders,
                      )
 end
 function Meta.FileMetaData(types::AbstractDict, nulls::AbstractSet, nrows::Integer, rgs::AbstractVector{Meta.RowGroup};
