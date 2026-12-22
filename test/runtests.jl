@@ -323,7 +323,7 @@ end
     @testset "statistics" begin
         tbl = standard_test_table(5)
         statscols = ["floats", "ints_missing", "strings", "timestamps"]
-        v = writefile(Vector{UInt8}, tbl; compute_statistics=statscols)
+        v = writefile(Vector{UInt8}, tbl; compute_statistics=statscols, compute_distinct_count=statscols)
         popfirst!(statscols)
         ds = Dataset(v; use_statistics=statscols)
         o = Tables.columntable(ds)
