@@ -231,23 +231,38 @@ end
 _created_by_string() = "Parquet2.jl"
 
 function Meta.FileMetaData(sch::AbstractVector{Meta.SchemaElement}, rgs::AbstractVector{Meta.RowGroup}, nrows::Integer;
-                           metadata::AbstractDict=Dict())
+                           metadata::AbstractDict=Dict(),
+                           column_orders::Union{Nothing,AbstractVector{Meta.ColumnOrder}}=nothing)
     Meta.FileMetaData(version=2, schema=sch, num_rows=nrows, row_groups=rgs,
                       created_by=_created_by_string(),
                       key_value_metadata=(isempty(metadata) ? nothing : pack_thrift_metadata(metadata)),
+                      column_orders=column_orders,
                      )
 end
 function Meta.FileMetaData(types::AbstractDict, nulls::AbstractSet, nrows::Integer, rgs::AbstractVector{Meta.RowGroup};
                            metadata::AbstractDict=Dict())
-    Meta.FileMetaData(thrift_schema(types, nulls), rgs, nrows; metadata)
+    # `column_orders` must be present for readers to use `min_value`/`max_value`: the parquet
+    # spec says a reader MUST ignore those unless the sort order is declared here, so without
+    # it pyarrow and arrow-rs report a column as having no min/max even though we wrote them.
+    orders = [Meta.ColumnOrder(TYPE_ORDER=Meta.TypeDefinedOrder()) for _ in 1:length(types)]
+    Meta.FileMetaData(thrift_schema(types, nulls), rgs, nrows; metadata, column_orders=orders)
 end
 
 _thrift_pack_value(t::ParquetType, s::ParquetBitsType, x) = reinterpret(UInt8, [encodevalue(t, s, x)])
 _thrift_pack_value(t::ParquetType, s::ParqByteArray, x) = encodevalue(t, s, x)
 
-function Meta.Statistics(t::ParquetType, s::ParquetBitsType, v::AbstractVector; n_nulls::Integer=count(ismissing, v))
-    a, b = extrema(v)
-    Meta.Statistics(null_count=n_nulls, distinct_count=length(unique(v)),
+function Meta.Statistics(t::ParquetType, s::ParquetBitsType, v::AbstractVector;
+                        n_nulls::Integer=count(ismissing, v),
+                        compute_distinct_count::Bool=true)
+    # min/max are over the non-null values: `extrema` on a column that contains `missing`
+    # returns `missing`, which silently dropped min/max for every nullable column.
+    a, b = if n_nulls >= length(v)
+        missing, missing
+    else
+        extrema(skipmissing(v))
+    end
+    Meta.Statistics(null_count=n_nulls,
+                    distinct_count=(compute_distinct_count ? length(unique(v)) : nothing),
                     min_value=(ismissing(a) ? nothing : _thrift_pack_value(t, s, a)),
                     max_value=(ismissing(b) ? nothing : _thrift_pack_value(t, s, b)),
                    )
@@ -310,6 +325,22 @@ mutable struct PageWriter{𝒯<:ParquetType,𝒮<:ParquetBitsType,𝒱<:Abstract
     buffer_complete::Bool
 end
 
+"""
+    _page_sizehint(s, v)
+
+Number of bytes the plain-encoded page body is expected to need, used to allocate the page
+buffer once instead of growing it by repeated reallocation.  Only a hint: `IOBuffer` still
+grows if it is wrong.
+"""
+function _page_sizehint(::ParqByteArray, v::AbstractVector)
+    n = 0
+    for x in v
+        x === missing || (n += sizeof(x) + 4)
+    end
+    n
+end
+_page_sizehint(::ParquetBitsType, v::AbstractVector) = 8*length(v)
+
 function PageWriter(t::ParquetType, s::ParquetBitsType, v::AbstractVector, enc::Meta.Encoding=Meta.PLAIN,
                     nullmask::Union{Nothing,AbstractVector{Bool}}=nothing;
                     compress=identity,
@@ -321,7 +352,7 @@ function PageWriter(t::ParquetType, s::ParquetBitsType, v::AbstractVector, enc::
     else
         has_null = true  # we always try to write deflevels if this was specified
     end
-    o = PageWriter{typeof(t),typeof(s),typeof(v),typeof(compress)}(t, s, v, IOBuffer(), compress, enc,
+    o = PageWriter{typeof(t),typeof(s),typeof(v),typeof(compress)}(t, s, v, IOBuffer(; sizehint=_page_sizehint(s, v)), compress, enc,
                                                                    is_dict_pool, has_null, nullmask,
                                                                    -1, -1, -1, -1, false)
     writebits!(o)
@@ -516,6 +547,7 @@ mutable struct ColumnWriter{𝒱<:AbstractVector,𝒯<:ParquetType,ℛ,C}
     file_path::String
     compression_codec::Meta.CompressionCodec
     compute_statistics::Bool
+    compute_distinct_count::Bool
     is_dict::Bool
     dict_refs::ℛ
     metadata::Dict{String,Any}
@@ -534,6 +566,7 @@ function ColumnWriter(name::AbstractString, v::AbstractVector, t::ParquetType=pa
                       file_path::AbstractString="",
                       compression_codec::Union{Meta.CompressionCodec,Symbol}=Meta.UNCOMPRESSED,
                       compute_statistics::Bool=false,
+                      compute_distinct_count::Bool=true,
                       metadata::AbstractDict=Dict(),
                       is_dict::Bool=!isnothing(DataAPI.refpool(v)),
                       npages::Integer=1,
@@ -550,7 +583,7 @@ function ColumnWriter(name::AbstractString, v::AbstractVector, t::ParquetType=pa
     ccodec = _compression_codec(compression_codec)
     comp = getcompressor(ccodec)
     CWT = ColumnWriter{typeof(v),typeof(t),typeof(refs),typeof(comp)}
-    CWT(t, v, name, file_path, ccodec, compute_statistics, is_dict, refs, metadata, parts,
+    CWT(t, v, name, file_path, ccodec, compute_statistics, compute_distinct_count, is_dict, refs, metadata, parts,
         comp, 0, 0, has_null, nothing,
     )
 end
@@ -564,7 +597,9 @@ function Base.write(io::IO, cw::ColumnWriter)
     encs = [Meta.PLAIN]
     cw.is_dict && push!(encs, Meta.RLE_DICTIONARY)
     cw.has_null && push!(encs, Meta.RLE)
-    stats = cw.compute_statistics ? Meta.Statistics(cw.parqtype, parqtype(enctype), cw.data) : nothing
+    stats = cw.compute_statistics ?
+        Meta.Statistics(cw.parqtype, parqtype(enctype), cw.data;
+                        compute_distinct_count=cw.compute_distinct_count) : nothing
     md = Meta.ColumnMetaData(type=thrift_base_type(enctype),
                              encodings=encs,
                              path_in_schema=[cw.name],
@@ -677,6 +712,11 @@ or `ColumnOption`.  See [`ColumnOption`](@ref) for details.
 - `column_metadata` (`Dict()`): Additional metadata for specific columns.  This works the same way as file-level
     `metadata` and must be a dictionary with string keys and values.  Can be accessed from a written file by
     calling [`Parquet2.metadata`](@ref) on column objects.
+- `compute_distinct_count` (`true`): Whether the optional `distinct_count` statistic should be computed.  This
+    requires building a hash set over every value of every column, and is by far the most expensive statistic
+    by a wide margin; neither parquet-cpp nor arrow-rs writes it, and readers do not require it.  Setting this
+    to `false` is usually a large speed-up for writes with statistics enabled.  Only has an effect where
+    `compute_statistics` is set.
 - `compute_statistics` (`false`): Whether column statistics (minimum, maximum, number of nulls) should be computed
     when the file is written and stored in metadata.  When read back with `Dataset`, the loaded columns will
     be wrapped in a struct allowing these statistics to be efficiently retrieved, see [`VectorWithStatistics`](@ref).
@@ -779,6 +819,7 @@ function _writetable_column!(fw::FileWriter, name::AbstractString, i::Integer, v
                       npages=evaloption(fw.options, :npages, name, type),
                       metadata=merge!(meta, evaloption(fw.options, :column_metadata, name, type)),
                       compute_statistics=evaloption(fw.options, :compute_statistics, name, type),
+                      compute_distinct_count=evaloption(fw.options, :compute_distinct_count, name, type),
                      )
     write(fw.io, cw)
     cols[i] = cw.thrift_metadata

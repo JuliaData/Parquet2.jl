@@ -212,6 +212,7 @@ struct WriteOptions <: OptionSet
     compression_codec::ColumnOption{Symbol}
     column_metadata::ColumnOption{Dict{String,Any}}
     compute_statistics::ColumnOption{Bool}
+    compute_distinct_count::ColumnOption{Bool}
     json_columns::ColumnOption{Bool}
     bson_columns::ColumnOption{Bool}
     propagate_col_metadata::ColumnOption{Bool}
@@ -225,6 +226,7 @@ function WriteOptions(;kw...)
                  fromkw(ColumnOption, kw, :compression_codec, :snappy),
                  fromkw(ColumnOption, kw, :column_metadata, Dict{String,Any}()),
                  fromkw(ColumnOption, kw, :compute_statistics, false),
+                 fromkw(ColumnOption, kw, :compute_distinct_count, true),
                  fromkw(ColumnOption, kw, :json_columns, false),
                  fromkw(ColumnOption, kw, :bson_columns, false),
                  fromkw(ColumnOption, kw, :propagate_col_metadata, true),
