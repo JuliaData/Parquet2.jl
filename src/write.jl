@@ -253,7 +253,7 @@ _thrift_pack_value(t::ParquetType, s::ParqByteArray, x) = encodevalue(t, s, x)
 
 function Meta.Statistics(t::ParquetType, s::ParquetBitsType, v::AbstractVector;
                         n_nulls::Integer=count(ismissing, v),
-                        compute_distinct_count::Bool=false)
+                        compute_distinct_count::Bool=true)
     # min/max are over the non-null values: `extrema` on a column that contains `missing`
     # returns `missing`, which silently dropped min/max for every nullable column.
     a, b = if n_nulls >= length(v)
@@ -566,7 +566,7 @@ function ColumnWriter(name::AbstractString, v::AbstractVector, t::ParquetType=pa
                       file_path::AbstractString="",
                       compression_codec::Union{Meta.CompressionCodec,Symbol}=Meta.UNCOMPRESSED,
                       compute_statistics::Bool=false,
-                      compute_distinct_count::Bool=false,
+                      compute_distinct_count::Bool=true,
                       metadata::AbstractDict=Dict(),
                       is_dict::Bool=!isnothing(DataAPI.refpool(v)),
                       npages::Integer=1,
@@ -712,9 +712,11 @@ or `ColumnOption`.  See [`ColumnOption`](@ref) for details.
 - `column_metadata` (`Dict()`): Additional metadata for specific columns.  This works the same way as file-level
     `metadata` and must be a dictionary with string keys and values.  Can be accessed from a written file by
     calling [`Parquet2.metadata`](@ref) on column objects.
-- `compute_distinct_count` (`false`): Whether the optional `distinct_count` statistic should be computed.  This
-    requires building a hash set over every value of every column, and is by far the most expensive statistic;
-    parquet-cpp and arrow-rs do not write it.  Only has an effect where `compute_statistics` is set.
+- `compute_distinct_count` (`true`): Whether the optional `distinct_count` statistic should be computed.  This
+    requires building a hash set over every value of every column, and is by far the most expensive statistic
+    by a wide margin; neither parquet-cpp nor arrow-rs writes it, and readers do not require it.  Setting this
+    to `false` is usually a large speed-up for writes with statistics enabled.  Only has an effect where
+    `compute_statistics` is set.
 - `compute_statistics` (`false`): Whether column statistics (minimum, maximum, number of nulls) should be computed
     when the file is written and stored in metadata.  When read back with `Dataset`, the loaded columns will
     be wrapped in a struct allowing these statistics to be efficiently retrieved, see [`VectorWithStatistics`](@ref).
