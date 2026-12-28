@@ -320,6 +320,29 @@ end
         @test Parquet2.colmetadata(ds, :floats, "dennis") == "reynolds"
     end
 
+    # a `NamedTuple` keyed by column names is the same option as the `Dict` of its pairs
+    @testset "column_options" begin
+        o = Parquet2.ColumnOption((col1=:snappy, col2=:gzip), :zstd)  # as in the docstring
+        @test o.names == Parquet2.ColumnOption(Dict("col1"=>:snappy, "col2"=>:gzip), :zstd).names
+        @test o.names == Dict(Set(["col1"])=>:snappy, Set(["col2"])=>:gzip)
+        @test o.default ≡ :zstd
+        @test Parquet2.ColumnOption((col1=true,), false).names == Dict(Set(["col1"])=>true)
+
+        # a `Pair` is the `Dict` of that one entry, with any key a `Dict` takes
+        @test Parquet2.ColumnOption("col1"=>true, false).names == Dict(Set(["col1"])=>true)
+        @test Parquet2.ColumnOption(:col1=>true, false).names == Dict(Set(["col1"])=>true)
+        po = Parquet2.ColumnOption(AbstractDict=>true, false)
+        @test isempty(po.names) && po.types == Dict(Set([AbstractDict])=>true) && po.default ≡ false
+
+        tbl = standard_test_table(5)
+        v = writefile(Vector{UInt8}, tbl; column_metadata=(ints=Dict("mac"=>"mcdonald"),),
+                      compression_codec=(floats=:gzip,), npages=(strings=2,))
+        ds = Dataset(v; parallel_page_loading=(ints=true,))
+        table_compare(ds, tbl)
+        @test Parquet2.colmetadata(ds, :ints, "mac") == "mcdonald"
+        @test isempty(Parquet2.metadata(ds[1]["floats"]))
+    end
+
     @testset "statistics" begin
         tbl = standard_test_table(5)
         statscols = ["floats", "ints_missing", "strings", "timestamps"]
